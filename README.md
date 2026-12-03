@@ -51,3 +51,25 @@ Replace the quoted argument with a teammate’s exact fictional caller words to 
 Insert `--cancel` before the quoted words to abort on the first text delta. A successful cancellation reports `cancelled` and zero further chunks. A timeout after ten seconds or a quota error yields one recovery line and a failure exit code. The output records recovery speech separately from Morgan’s generated words. Normal startup, tests and CI use no project credentials.
 
 Run the same command inside the deployed service to verify its OpenAI access. The report includes Railway’s region, deployment ID and Git SHA when supplied by the runtime. For scene integration, create `const respond = createMorganResponder()` and iterate `respond({ ref, sceneFacts, callerText }, signal)`. The iterator yields v1 `TextChunk` values and returns the run evidence at completion. [Morgan adapter](src/model/morgan.ts) · [Streaming event reference](https://developers.openai.com/api/docs/guides/streaming-responses)
+
+## Inbound practice call
+
+On the pinned runtime, run `npm ci && npm run build`. Supply `TWILIO_AUTH_TOKEN` from the account that owns the dedicated number, plus the existing `OPENAI_API_KEY`, in an ignored local env file or the Railway service Variables. Set `PUBLIC_BASE_URL` to the externally reachable HTTPS origin. The webhook and WebSocket upgrade use that origin for signature validation behind the tunnel or Railway proxy.
+
+For a local call, start `cloudflared tunnel --url http://127.0.0.1:3000`. Set `PUBLIC_BASE_URL` to the HTTPS origin it prints and start the built service from the worktree:
+
+```sh
+PORT=3000 node --env-file=.env dist/server.js
+```
+
+On the dedicated number, set the primary voice webhook (**A call comes in** in the legacy Console) to **HTTP POST** at `https://<public-host>/twilio/voice`. The TwiML supplies `wss://<public-host>/twilio/relay/` and the signed `/twilio/voice/end` callback. Use `npm start` on Railway with the hosted HTTPS origin and runtime secrets. [Twilio number configuration](https://www.twilio.com/docs/voice/quickstart/server)
+
+The AI greeting introduces Morgan and her four-o’clock offer. Each final utterance starts one streaming response. Speaking over Morgan interrupts playback. Saying “Stop, please” ends the rehearsal. Each call runs on one service process. A confirmed call end records `hangup`. After a socket close the service cancels speech immediately and waits up to 30 seconds for the signed callback before recording `transport_lost`.
+
+Run the credential-free HTTP and WebSocket emulation with `node --test test/voice.test.ts`. Print one synthetic redacted trace with:
+
+```sh
+REH_TRACE=1 node --test --test-name-pattern='signed Relay turn' test/voice.test.ts
+```
+
+The trace includes anonymous run, attempt and reply IDs, confirmed playback lengths, cancellation and the terminal event. Handset testing supplies Morgan’s audible words and the time from the caller’s last syllable to first audio.
