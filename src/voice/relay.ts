@@ -1,11 +1,9 @@
 import { WebSocket } from 'ws';
-import { sickCallFacts } from '../model/morgan.ts';
 import type { MorganResult, MorganTurn } from '../model/morgan.ts';
-import type { EndReason, EventData, ReplyRef, SessionCommand, SessionEvent, TextChunk } from '../session/contract.ts';
+import type { EndReason, Recap, ReplyRef, SessionCommand, SessionEvent, TextChunk } from '../session/contract.ts';
+import { Rehearsal, Run, type Speech } from '../session/rehearsal.ts';
 
-export const greeting = 'This is an AI practice call. I’m Morgan, your shift supervisor. ' +
-  'You’re covered today. Could you check in at four about tomorrow’s shift?';
-
+export { greeting } from '../session/script.ts';
 export type Respond = (turn: MorganTurn, signal: AbortSignal) => AsyncIterable<TextChunk, MorganResult | void>;
 type Diagnostic =
   | ({ type: 'reply.started' | 'speech.dropped' } & ReplyRef)
@@ -17,6 +15,14 @@ export type VoiceRecord = SessionEvent | SessionCommand | Diagnostic;
 export type Observe = (record: VoiceRecord) => void;
 
 export function redactedRecord(record: VoiceRecord) {
+  if (record.type === 'reply.planned') {
+    const { text, accepts, ...safe } = record;
+    return { ...safe, textLength: text.length, ...(accepts && { proposalSeq: accepts.proposalSeq }) };
+  }
+  if (record.type === 'time.proposed' && record.by === 'morgan') {
+    const { throughText, ...safe } = record;
+    return safe;
+  }
   if ('text' in record) {
     const { text, ...safe } = record;
     return { ...safe, textLength: text.length };
@@ -28,55 +34,50 @@ export function redactedRecord(record: VoiceRecord) {
   return record;
 }
 
-export class Run {
-  readonly id: string;
-  readonly observe: Observe;
-  #seq = 0;
-
-  constructor(id: string, observe: Observe) {
-    this.id = id;
-    this.observe = observe;
-  }
-
-  event(data: EventData) {
-    const seq = ++this.#seq;
-    this.observe({ ...data, v: 1, runId: this.id, seq });
-    return seq;
-  }
-}
-
-type Outbound = { ref: ReplyRef; sent: string; played: string; last: boolean };
+export type SceneOptions = { recap?: Recap; queueCoach?: (ready: () => void) => void };
+type Outbound = { speech: Speech; sent: string; played: string; last: boolean };
+const voiceIds = { morgan: 'UgBBYS2sOqTuMpoF3BR0', coach: '21m00Tcm4TlvDq8ikWAM' };
 
 export class RelaySession {
   readonly #run: Run;
+  readonly #observe: Observe;
   readonly #socket: WebSocket;
   readonly #respond: Respond;
-  readonly #stop: (ending: EndReason) => void;
+  readonly #scene: Rehearsal;
   readonly #history: Outbound[] = [];
   #active?: { reply: Outbound; controller: AbortController };
   #closed = false;
+  #voice?: string;
+  #deadline?: NodeJS.Timeout;
 
-  constructor(run: Run, socket: WebSocket, respond: Respond, stop: (ending: EndReason) => void) {
+  constructor(run: Run, observe: Observe, socket: WebSocket, respond: Respond, stop: (ending: EndReason) => void, options: SceneOptions) {
     this.#run = run;
+    this.#observe = observe;
     this.#socket = socket;
     this.#respond = respond;
-    this.#stop = stop;
+    const end = (reason: EndReason) => {
+      if (this.#closed) return;
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'end' }));
+      stop(reason);
+    };
+    this.#scene = new Rehearsal(run, {
+      speak: speech => this.#start(speech), cancel: () => this.#cancel(), end,
+      queueCoach: options.queueCoach ?? setImmediate,
+      startRecapDeadline: () => { this.#deadline = setTimeout(() => end({ reason: 'recap_timeout' }), 30_000).unref(); },
+    }, options.recap);
   }
 
-  start() {
-    this.#run.event({ type: 'session.started', attemptId: 'A1', preferences: { pace: 'normal', wait: 'normal' } });
-    const { reply } = this.#newReply();
-    void this.#send(reply, { ...reply.ref, text: greeting, last: true }).catch(() => this.#socket.terminate());
-  }
+  get attemptId() { return this.#scene.attemptId; }
+  start() { this.#scene.start(); }
 
-  #newReply() {
-    this.#cancel();
-    const ref = { runId: this.#run.id, attemptId: 'A1', replyId: 'R' + (this.#history.length + 1) };
-    const reply = { ref, sent: '', played: '', last: false };
+  #start(speech: Speech) {
+    const reply = { speech, sent: '', played: '', last: false };
+    const controller = new AbortController();
     this.#history.push(reply);
-    this.#active = { reply, controller: new AbortController() };
-    this.#run.observe({ type: 'reply.started', ...ref });
-    return this.#active;
+    this.#active = { reply, controller };
+    this.#observe({ type: 'reply.started', ...speech.ref });
+    if (speech.turn) void this.#answer(reply, speech.turn, controller.signal);
+    else void this.#send(reply, { ...speech.ref, text: speech.text!, last: true }).catch(() => this.#socket.terminate());
   }
 
   #cancel() {
@@ -84,45 +85,50 @@ export class RelaySession {
     const { reply, controller } = this.#active;
     this.#active = undefined;
     controller.abort();
-    this.#run.observe({ type: 'speech.cancel', ...reply.ref });
+    if (!reply.last || reply.played !== reply.sent) this.#observe({ type: 'speech.cancel', ...reply.speech.ref });
   }
 
   release() {
     this.#closed = true;
-    this.#cancel();
+    clearTimeout(this.#deadline);
+    this.#scene.interrupt();
     this.#history.length = 0;
   }
 
-  close() {
+  finish(end: EndReason) {
     this.release();
+    this.#scene.finish(end);
     this.#socket.close(1000);
   }
 
   async #send(reply: Outbound, chunk: TextChunk) {
-    const { ref } = reply;
-    if (this.#active?.reply !== reply || reply.last || this.#socket.readyState !== WebSocket.OPEN ||
+    const speech = reply.speech;
+    const { ref } = speech;
+    if (this.#active?.reply !== reply || !this.#scene.current(speech) || reply.last || this.#socket.readyState !== WebSocket.OPEN ||
         chunk.runId !== ref.runId || chunk.attemptId !== ref.attemptId || chunk.replyId !== ref.replyId) {
-      this.#run.observe({ type: 'speech.dropped', runId: chunk.runId, attemptId: chunk.attemptId, replyId: chunk.replyId });
+      this.#observe({ type: 'speech.dropped', runId: chunk.runId, attemptId: chunk.attemptId, replyId: chunk.replyId });
       return;
+    }
+    // The voice settings apply to subsequent speech. Keep the checkpoint words untouched.
+    const speed = speech.pace === 'slow' ? '0.8' : '1.0';
+    const voice = voiceIds[speech.speaker] + '-flash_v2-' + speed + '_0.5_0.75';
+    if (this.#voice !== voice) {
+      this.#socket.send(JSON.stringify({ type: 'language', ttsLanguage: 'en-US', ttsProvider: 'ElevenLabs', voice }));
+      this.#voice = voice;
     }
     reply.sent += chunk.text;
     reply.last = chunk.last;
-    if (chunk.last) {
-      this.#run.event({ type: 'reply.planned', ...ref, speaker: 'morgan', pace: 'normal', text: reply.sent });
-    }
-    const frame = JSON.stringify({ type: 'text', token: chunk.text, last: chunk.last });
-    // Hand off at most one frame per pull; Relay itself cuts already-buffered audio on barge-in.
+    if (chunk.last && speech.turn) this.#scene.planned(speech, reply.sent);
     const flushed = new Promise<void>((resolve, reject) => {
-      this.#socket.send(frame, error => error ? reject(error) : resolve());
+      this.#socket.send(JSON.stringify({ type: 'text', token: chunk.text, last: chunk.last }), error => error ? reject(error) : resolve());
     });
-    this.#run.observe({ type: 'speech.send', pace: 'normal', ...chunk });
+    this.#observe({ type: 'speech.send', pace: speech.pace, ...chunk });
     await flushed;
   }
 
-  async #answer(reply: Outbound, callerText: string, signal: AbortSignal) {
+  async #answer(reply: Outbound, turn: MorganTurn, signal: AbortSignal) {
     try {
-      const stream = this.#respond({ ref: reply.ref, sceneFacts: sickCallFacts, callerText }, signal);
-      const iterator = stream[Symbol.asyncIterator]();
+      const iterator = this.#respond(turn, signal)[Symbol.asyncIterator]();
       try {
         let step = await iterator.next();
         while (!step.done) {
@@ -132,7 +138,7 @@ export class RelaySession {
         }
         if (step.done && step.value) {
           const result = step.value;
-          this.#run.observe({ type: 'model.finished', ...reply.ref, status: result.status,
+          this.#observe({ type: 'model.finished', ...turn.ref, status: result.status,
             model: result.returnedModel ?? result.requestedModel, estimatedCostUsd: result.estimatedCostUsd });
         }
       } finally {
@@ -140,14 +146,14 @@ export class RelaySession {
       }
     } catch {
       if (!signal.aborted) {
-        this.#run.observe({ type: 'relay.error', runId: this.#run.id });
+        this.#observe({ type: 'relay.error', runId: this.#run.id });
         this.#socket.terminate();
       }
     }
   }
 
   #playback(words: string, interrupted: boolean, durationMs?: number) {
-    // Interrupt text starts at the beginning of a talk cycle. tokensPlayed can be a sentence fragment.
+    // Relay supplies words, with no reply ID. Ambiguous or non-contiguous reports cannot establish a fact.
     const matches = words.trim() ? this.#history.filter(reply =>
       interrupted ? reply.sent.startsWith(words) : reply.sent.includes(words)) : [];
     let reply = matches.length === 1 ? matches[0] : undefined;
@@ -160,31 +166,18 @@ export class RelaySession {
     }
     if (reply && prefix.length > reply.played.length) reply.played = prefix;
     const complete = reply?.last && prefix === reply.sent;
-    const ids = reply ? { attemptId: reply.ref.attemptId, replyId: reply.ref.replyId } :
-      { attemptId: null, replyId: null };
-    this.#run.event({ type: 'playback.reported', ...ids, playedText: prefix, durationMs,
+    const current = reply && this.#scene.current(reply.speech);
+    this.#scene.playback(reply?.speech, { playedText: prefix, durationMs,
       status: interrupted ? 'interrupted' : complete ? 'complete' : 'partial' });
-    if (interrupted && (!reply || reply === this.#active?.reply)) this.#cancel();
-    else if (complete && reply === this.#active?.reply) this.#active = undefined;
+    if (interrupted && (!reply || current)) this.#scene.interrupt();
   }
 
   receive(message: Record<string, unknown>) {
     if (this.#closed) return;
     switch (message.type) {
-      case 'prompt': {
-        const words = message.voicePrompt;
-        if (message.last !== true || typeof words !== 'string' || !words.trim()) return;
-        const utteranceSeq = this.#run.event({ type: 'caller.utterance', attemptId: 'A1', text: words });
-        if (/^(?:please\s+)?stop(?:[,\s]+please)?[.!?]*$/i.test(words.trim())) {
-          this.#cancel();
-          this.#socket.send(JSON.stringify({ type: 'end' }));
-          this.#stop({ reason: 'stop', utteranceSeq });
-          return;
-        }
-        const { reply, controller } = this.#newReply();
-        void this.#answer(reply, words, controller.signal);
+      case 'prompt':
+        if (message.last === true && typeof message.voicePrompt === 'string') this.#scene.caller(message.voicePrompt);
         return;
-      }
       case 'interrupt': {
         const ms = message.durationUntilInterruptMs;
         this.#playback(typeof message.utteranceUntilInterrupt === 'string' ? message.utteranceUntilInterrupt : '',
@@ -195,8 +188,7 @@ export class RelaySession {
         if (message.name === 'tokensPlayed' && typeof message.value === 'string') this.#playback(message.value, false);
         return;
       case 'error':
-        this.#run.observe({ type: 'relay.error', runId: this.#run.id,
-          code: typeof message.code === 'number' ? message.code : undefined });
+        this.#observe({ type: 'relay.error', runId: this.#run.id, code: typeof message.code === 'number' ? message.code : undefined });
         this.release();
         this.#socket.close(1011, 'Relay error');
     }

@@ -1,101 +1,15 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { request } from 'node:http';
-import { parse } from 'node:querystring';
 import test from 'node:test';
-import type { TestContext } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
-import twilio from 'twilio';
 import OpenAI from 'openai';
 import { WebSocket } from 'ws';
-import { createApp } from '../src/app.ts';
-import { fakeResponder } from '../src/session/fake-responder.ts';
-import { createMorganResponder, sickCallFacts } from '../src/model/morgan.ts';
+import { createMorganResponder } from '../src/model/morgan.ts';
 import { greeting, redactedRecord } from '../src/voice/relay.ts';
-import type { Respond, VoiceRecord } from '../src/voice/relay.ts';
+import type { Respond } from '../src/voice/relay.ts';
+import { harness, until, fake, form, origin, path, relayPath, relayOrigin } from './fixtures/relay.ts';
+import { checkpointLine } from '../src/session/script.ts';
 
-const origin = 'https://rehearsal.example.test';
-const relayOrigin = origin.replace('https:', 'wss:');
-const path = '/twilio/voice';
-const relayPath = '/twilio/relay/';
-const token = 'offline-test-fixture';
-const callSid = 'CA' + '1'.repeat(32);
-const form = () => new URLSearchParams({ CallSid: callSid, From: '+12025550123', To: '+12025550124' });
 const correction = 'Four might work. Actually, can I leave tomorrow open?';
-const fake: Respond = ({ ref }, signal) => fakeResponder({ ...ref, speaker: 'morgan', pace: 'normal',
-  text: 'Tomorrow stays open.' }, signal);
-
-async function until(predicate: () => boolean) {
-  const deadline = performance.now() + 3000;
-  while (!predicate()) {
-    assert.ok(performance.now() < deadline, 'expected Relay observation');
-    await delay(3);
-  }
-}
-
-async function harness(t: TestContext, respond = fake, grace = 1000) {
-  const events: VoiceRecord[] = [];
-  const clients = new Set<WebSocket>();
-  const app = createApp({ publicBaseUrl: origin, authToken: token, respond, observe: e => events.push(e), callbackGraceMs: grace });
-  app.listen(0, '127.0.0.1');
-  await once(app, 'listening');
-  const address = app.address();
-  assert.ok(address && typeof address !== 'string');
-  const local = 'http://127.0.0.1:' + address.port;
-  t.after(async () => {
-    for (const ws of clients) ws.terminate();
-    await new Promise<void>(resolve => app.close(() => resolve()));
-  });
-  const signature = (url: string, body?: URLSearchParams) => twilio.getExpectedTwilioSignature(token, url,
-    body ? parse(body.toString()) : {});
-  function post(route: string, body: URLSearchParams, signed: string | null = signature(origin + route, body)) {
-    return fetch(local + route, { method: 'POST', body, headers: { 'x-forwarded-host': 'ignored.example.test',
-      ...(signed !== null ? { 'x-twilio-signature': signed } : {}) } });
-  }
-  async function invite(body = form()) {
-    const response = await post(path, body);
-    assert.equal(response.status, 200);
-    const xml = await response.text();
-    const match = xml.match(/name="runId" value="([0-9a-f-]+)"/u);
-    assert.ok(match);
-    const end = '/twilio/voice/end?run=' + match[1];
-    assert.ok(xml.includes('action="' + origin + end + '"'));
-    assert.ok(xml.includes('url="' + relayOrigin + relayPath + '"'));
-    assert.ok(xml.includes('interruptible="speech"'));
-    assert.ok(xml.includes('reportInputDuringAgentSpeech="speech"'));
-    return { runId: match[1], end };
-  }
-  async function connect(runId: string, sid = callSid) {
-    const route = relayPath + '?edge=%2Fsg';
-    const ws = new WebSocket(local.replace('http:', 'ws:') + route, {
-      headers: { 'x-twilio-signature': signature(relayOrigin + route), 'x-forwarded-proto': 'http' },
-    });
-    clients.add(ws);
-    const frames: { type: string; token?: string; last?: boolean }[] = [];
-    ws.on('message', data => frames.push(JSON.parse(data.toString())));
-    await once(ws, 'open');
-    const send = (frame: object) => ws.send(JSON.stringify(frame));
-    send({ type: 'setup', callSid: sid, customParameters: { runId }, from: form().get('From') });
-    return { ws, frames, send };
-  }
-  function ended(end: string, sid = callSid) {
-    return post(end, new URLSearchParams({ CallSid: sid, CallStatus: 'completed', SessionStatus: 'completed', SessionDuration: '17' }));
-  }
-  function probe(route: string, signed?: string) {
-    return new Promise<number | undefined>((resolve, reject) => {
-      const req = request(local + route, { headers: { upgrade: 'websocket', connection: 'Upgrade',
-        'sec-websocket-version': '13', 'sec-websocket-key': randomBytes(16).toString('base64'),
-        ...(signed ? { 'x-twilio-signature': signed } : {}) } });
-      req.on('response', res => { res.resume(); resolve(res.statusCode); });
-      req.on('upgrade', (res, socket) => { socket.destroy(); resolve(res.statusCode); });
-      req.on('error', reject);
-      req.end();
-    });
-  }
-  return { events, signature, post, invite, connect, ended, probe, local };
-}
-
 test('HTTP and upgrade signatures cover the public URL, query and all form values', async t => {
   const h = await harness(t);
   const route = path + '?where=a%2Fb';
@@ -122,13 +36,15 @@ test('signed Relay turn streams a reply, drops a queued interrupted chunk and re
   const queued = Promise.withResolvers<void>();
   const turns: string[] = [];
   let signalDuringReply: AbortSignal | undefined;
+  let generatingId = '';
   const respond: Respond = async function* (turn, signal) {
-    assert.equal(turn.sceneFacts, sickCallFacts);
+    assert.match(turn.sceneFacts, /accepted today’s absence/);
     turns.push(turn.callerText);
     if (turns.length === 1) {
       yield* fake(turn, signal);
     } else {
       signalDuringReply = signal;
+      generatingId = turn.ref.replyId;
       yield { ...turn.ref, text: 'I manage the shift. ', last: false };
       queued.resolve();
       await gate.promise;
@@ -142,14 +58,17 @@ test('signed Relay turn streams a reply, drops a queued interrupted chunk and re
   await until(() => frames.length === 1);
   assert.deepEqual(frames[0], { type: 'text', token: greeting, last: true });
   send({ type: 'info', name: 'tokensPlayed', value: greeting });
+  send({ type: 'prompt', last: true, voicePrompt: 'I’m sick today.' });
+  await until(() => frames.length === 2);
+  send({ type: 'info', name: 'tokensPlayed', value: checkpointLine });
   send({ type: 'prompt', last: false, voicePrompt: 'Four' });
   send({ type: 'prompt', last: true, voicePrompt: '  ' });
   send({ type: 'prompt', last: true, voicePrompt: correction });
-  await until(() => frames.slice(1).some(f => f.last));
+  await until(() => frames.slice(2).some(f => f.last));
   assert.deepEqual(turns, [correction]);
-  assert.equal(frames.slice(1).map(f => f.token).join(''), 'Tomorrow stays open.');
-  assert.ok(frames.slice(1).length > 1);
-  assert.ok(!h.events.some(e => e.type === 'playback.reported' && e.replyId === 'R2'));
+  assert.equal(frames.slice(2).map(f => f.token).join(''), 'Tomorrow stays open.');
+  assert.ok(frames.slice(2).length > 1);
+  assert.ok(!h.events.some(e => e.type === 'playback.reported' && e.replyId === 'R3'));
   send({ type: 'info', name: 'tokensPlayed', value: 'Tomorrow stays open.' });
   send({ type: 'prompt', last: true, voicePrompt: 'What is your role?' });
   await queued.promise;
@@ -157,7 +76,7 @@ test('signed Relay turn streams a reply, drops a queued interrupted chunk and re
   send({ type: 'interrupt', utteranceUntilInterrupt: 'I manage', durationUntilInterruptMs: 310 });
   await until(() => signalDuringReply?.aborted === true);
   gate.resolve();
-  await until(() => h.events.some(e => e.type === 'speech.dropped' && e.replyId === 'R3'));
+  await until(() => h.events.some(e => e.type === 'speech.dropped' && e.replyId === generatingId));
   assert.ok(!frames.some(f => f.token === 'Late words.'));
   const closed = once(ws, 'close');
   ws.close();
@@ -168,7 +87,7 @@ test('signed Relay turn streams a reply, drops a queued interrupted chunk and re
   await h.ended(end);
   assert.equal(h.events.filter(e => e.type === 'session.close').length, 1);
   assert.ok(h.events.some(e => e.type === 'session.ended' && e.reason === 'hangup' && e.endedBy === 'unknown'));
-  assert.ok(h.events.some(e => e.type === 'playback.reported' && e.replyId === 'R3' &&
+  assert.ok(h.events.some(e => e.type === 'playback.reported' && e.replyId === generatingId &&
     e.attemptId === 'A1' && e.status === 'interrupted' && e.playedText === 'I manage'));
   const trace = h.events.map(redactedRecord);
   assert.doesNotMatch(JSON.stringify(trace), /Four might work|CA1111|12025550|Late words|I manage|Tomorrow stays/);
@@ -191,13 +110,14 @@ test('ambiguous playback stays unattributed; late interrupts keep their original
   });
   const { runId, end } = await h.invite();
   const { frames, send } = await h.connect(runId);
+  send({ type: 'prompt', last: true, voicePrompt: 'I’m sick.' });
   send({ type: 'prompt', last: true, voicePrompt: 'First' });
-  await until(() => frames.length === 2);
+  await until(() => frames.length === 3);
   send({ type: 'prompt', last: true, voicePrompt: 'Second' });
   await until(() => !!activeSignal);
   send({ type: 'info', name: 'tokensPlayed', value: 'Of course.' });
   send({ type: 'interrupt', utteranceUntilInterrupt: 'Of course. First', durationUntilInterruptMs: 420 });
-  await until(() => h.events.some(e => e.type === 'playback.reported' && e.replyId === 'R2' && e.status === 'interrupted'));
+  await until(() => h.events.some(e => e.type === 'playback.reported' && e.replyId === 'R3' && e.status === 'interrupted'));
   assert.equal(activeSignal?.aborted, false);
   assert.ok(h.events.some(e => e.type === 'playback.reported' && e.replyId === null && e.attemptId === null));
   gate.resolve();
@@ -220,6 +140,7 @@ for (const ending of ['stop', 'hangup', 'transport_lost'] as const) {
     }, 35);
     const { runId, end } = await h.invite();
     const { ws, frames, send } = await h.connect(runId);
+    send({ type: 'prompt', voicePrompt: 'I’m sick today.', last: true });
     send({ type: 'prompt', voicePrompt: 'Hello?', last: true });
     await waiting.promise;
     const closed = once(ws, 'close');
@@ -244,7 +165,10 @@ test('the Morgan adapter streams its deltas and terminal marker through the sign
   const model = 'gpt-5.4-mini-2026-03-17';
   const client = new OpenAI({ apiKey: 'offline-only', baseURL: 'http://model.invalid/v1', logLevel: 'off',
     fetch: async (_url, init) => {
-      assert.equal(JSON.parse(String(init?.body)).input, correction);
+      assert.deepEqual(JSON.parse(String(init?.body)).input, [
+        { role: 'user', content: 'I’m sick today.' }, { role: 'assistant', content: checkpointLine },
+        { role: 'user', content: correction },
+      ]);
       const events = [
         { type: 'response.output_text.delta', delta: 'Of course.' },
         { type: 'response.output_text.delta', delta: ' Tomorrow stays open.' },
@@ -256,9 +180,12 @@ test('the Morgan adapter streams its deltas and terminal marker through the sign
   const h = await harness(t, createMorganResponder({ client }));
   const { runId, end } = await h.invite();
   const { send, frames } = await h.connect(runId);
+  send({ type: 'prompt', last: true, voicePrompt: 'I’m sick today.' });
+  await until(() => frames.length === 2);
+  send({ type: 'info', name: 'tokensPlayed', value: checkpointLine });
   send({ type: 'prompt', last: true, voicePrompt: correction });
-  await until(() => frames.length === 4);
-  assert.deepEqual(frames.slice(1), [
+  await until(() => frames.length === 5);
+  assert.deepEqual(frames.slice(2), [
     { type: 'text', token: 'Of course.', last: false },
     { type: 'text', token: ' Tomorrow stays open.', last: false },
     { type: 'text', token: '', last: true },
@@ -266,7 +193,7 @@ test('the Morgan adapter streams its deltas and terminal marker through the sign
   send({ type: 'info', name: 'tokensPlayed', value: 'Of course.' });
   send({ type: 'info', name: 'tokensPlayed', value: 'Tomorrow stays open.' });
   await until(() => h.events.some(e => e.type === 'playback.reported' && e.status === 'complete' &&
-    e.replyId === 'R2' && e.playedText === 'Of course. Tomorrow stays open.'));
+    e.replyId === 'R3' && e.playedText === 'Of course. Tomorrow stays open.'));
   assert.ok(h.events.some(e => e.type === 'model.finished' && e.model === model && e.status === 'completed'));
   await h.ended(end);
 });

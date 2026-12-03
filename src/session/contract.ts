@@ -40,21 +40,24 @@ export type TransportEnd =
 
 /** A socket close is evidence of transport loss. A confirmed end may still have an unknown initiator. */
 export type EndReason =
-  | { reason: 'completed' }
+  | { reason: 'completed' | 'recap_timeout' }
   | { reason: 'stop'; utteranceSeq: number }
   | { reason: 'hangup'; endedBy: 'caller' | 'unknown' }
   | { reason: 'transport_lost' };
 
-type AttemptEvent =
+export type AttemptEvent =
   | { type: 'session.started'; preferences: Preferences }
   | { type: 'checkpoint.saved'; checkpointId: string; text: string }
   | { type: 'caller.utterance'; text: string }
+  | { type: 'caller.fragment'; text: string }
   | ({ type: 'reply.planned' } & Omit<PlannedReply, 'runId' | 'attemptId'>)
   | ({ type: 'time.proposed' } & TimeProposal)
   | ({ type: 'decision.recorded' } & Decision)
+  | { type: 'choice.reopened'; utteranceSeq: number }
   | { type: 'preferences.changed'; preferences: Preferences; utteranceSeq: number }
   | { type: 'attempt.replayed'; fromAttemptId: string; checkpointId: string; utteranceSeq: number }
   | { type: 'attempt.kept'; utteranceSeq: number }
+  | { type: 'recap.delivery'; keepSeq: number; delivery: 'confirmed' | 'unconfirmed' }
   | ({ type: 'session.ended' } & EndReason);
 
 export type EventData =
@@ -70,3 +73,15 @@ export type SessionCommand =
   | ({ type: 'speech.send'; pace: Preferences['pace'] } & TextChunk)
   | ({ type: 'speech.cancel' } & ReplyRef)
   | ({ type: 'session.close'; runId: string; attemptId: string } & EndReason);
+
+
+/** The first keep hands this immutable, in-memory evidence to the recap component. */
+export type KeptEnding = Readonly<{
+  runId: string;
+  attemptId: string;
+  keepSeq: number;
+  proposal: Readonly<TimeProposal & { seq: number }> | null;
+  decision: Readonly<Decision & { seq: number }> | null;
+  evidence: readonly Readonly<SessionEvent>[];
+}>;
+export type Recap = (ending: KeptEnding) => string;

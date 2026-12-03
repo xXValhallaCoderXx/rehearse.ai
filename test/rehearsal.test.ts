@@ -1,0 +1,333 @@
+import assert from 'node:assert/strict';
+import test, { type TestContext } from 'node:test';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { KeptEnding } from '../src/session/contract.ts';
+import type { MorganTurn } from '../src/model/morgan.ts';
+import type { Respond, SceneOptions } from '../src/voice/relay.ts';
+import { clarify, greeting, offer, recapWording, reflection } from '../src/session/script.ts';
+import { harness, until } from './fixtures/relay.ts';
+
+const checkpointLine = 'Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?';
+
+async function practice(t: TestContext, custom?: Respond, options: SceneOptions = {}) {
+  const turns: MorganTurn[] = [];
+  const kept: KeptEnding[] = [];
+  const respond: Respond = async function* (turn, signal) {
+    turns.push(turn);
+    if (custom) yield* custom(turn, signal);
+    else {
+      const text = turn.sceneFacts.includes('left tomorrow open') ? 'We can leave it there.' :
+        turn.sceneFacts.includes('We agreed to') ? 'That works for our check-in.' : 'I’m the shift supervisor.';
+      yield { ...turn.ref, text, last: true };
+    }
+  };
+  const h = await harness(t, respond, 35, { ...options, recap: ending => {
+    assert.ok(Object.isFrozen(ending) && Object.isFrozen(ending.evidence));
+    assert.equal(h.events.at(-1)?.type, 'attempt.kept');
+    kept.push(ending);
+    return recapWording(ending.decision);
+  } });
+  const { runId, end } = await h.invite();
+  const client = await h.connect(runId);
+  async function hear(text: string, since = 0) {
+    await until(() => client.frames.slice(since).some(f => f.token === text));
+  }
+  async function speak(words: string, expected: string) {
+    const since = client.frames.length;
+    client.say(words);
+    await hear(expected, since);
+  }
+  await hear(greeting);
+  return { ...h, ...client, end, turns, kept, hear, speak };
+}
+
+async function atCheckpoint(t: TestContext, custom?: Respond, options?: SceneOptions) {
+  const p = await practice(t, custom, options);
+  await p.speak('I’m sick and can’t come in today.', checkpointLine);
+  p.played(checkpointLine);
+  return p;
+}
+
+test('a same-attempt correction survives late speech, playback and the old coaching prompt', async t => {
+  const release = Promise.withResolvers<void>();
+  const coaching: (() => void)[] = [];
+  const oldAck = 'Four is settled.';
+  const p = await atCheckpoint(t, async function* (turn) {
+    if (turn.callerText === 'Okay.') {
+      yield { ...turn.ref, text: oldAck, last: true };
+      await release.promise;
+      yield { ...turn.ref, text: 'Old queued words.', last: true };
+    } else {
+      yield { ...turn.ref, text: 'Let’s leave it open.', last: true };
+    }
+  }, { queueCoach: ready => coaching.push(ready) });
+  await p.speak('What time would work?', offer.text);
+  p.played(offer.text);
+  await p.speak('Okay.', oldAck);
+  p.played(oldAck);
+  await until(() => coaching.length === 1);
+  await p.speak('Actually, leave tomorrow open.', 'Let’s leave it open.');
+  assert.match(p.turns.at(-1)!.sceneFacts, /We left tomorrow open/);
+  const before = p.frames.length;
+  release.resolve();
+  p.played(oldAck);
+  coaching.shift()!();
+  await until(() => p.events.some(e => e.type === 'speech.dropped'));
+  await until(() => p.events.filter(e => e.type === 'playback.reported' && e.playedText === oldAck && e.attemptId === 'A1').length === 2);
+  assert.equal(p.frames.length, before);
+  assert.deepEqual(p.events.filter(e => e.type === 'decision.recorded').map(e => e.outcome), ['agreed', 'deferred']);
+  await p.speak('What time did we agree on?', 'We left tomorrow open.');
+  await p.speak('Keep this ending.', 'Tomorrow is open.');
+  assert.equal(p.kept[0].decision?.outcome, 'deferred');
+  assert.equal(p.kept[0].proposal?.time, 'four o’clock');
+  await p.ended(p.end);
+});
+
+for (const unmatched of [false, true]) {
+  test('interrupted before four, okay and readback stay unconfirmed; unmatched playback ' + unmatched, async t => {
+    const p = await atCheckpoint(t);
+    await p.speak('When should I check back?', offer.text);
+    p.interrupt('Could you check in at');
+    if (unmatched) p.played('How about four o’clock?');
+    await p.speak('Okay.', 'We haven’t agreed on a check-in time.');
+    await p.speak('What time did we agree on?', 'We haven’t agreed on a check-in time.');
+    await p.speak('Who is covering?', 'I’m the shift supervisor.');
+    const turn = p.turns.at(-1)!;
+    assert.match(turn.sceneFacts, /haven’t agreed/);
+    assert.ok(turn.history?.some(t => t.role === 'assistant' && t.content === 'Could you check in at'));
+    assert.ok(!turn.history?.some(t => t.role === 'assistant' && t.content.includes('four')));
+    if (unmatched) assert.ok(p.events.some(e => e.type === 'playback.reported' && e.replyId === null && e.playedText.includes('four')));
+    await p.speak('Keep it.', 'I couldn’t confirm a check-in time.');
+    assert.equal(p.kept[0].decision, null);
+    assert.equal(p.events.filter(e => e.type === 'decision.recorded').length, 0);
+    await p.ended(p.end);
+  });
+}
+
+for (const ambiguous of ['I might have a better idea by four.', 'Maybe by then I’ll have a clearer picture.']) {
+  test('one neutral question for an ambiguous answer: ' + ambiguous, async t => {
+    const p = await atCheckpoint(t);
+    await p.speak('Do you have a time in mind?', offer.text);
+    p.played(offer.text);
+    await p.speak(ambiguous, clarify);
+    const count = p.frames.length;
+    p.say('I’m still not sure.');
+    await until(() => p.events.some(e => e.type === 'caller.utterance' && e.text === 'I’m still not sure.'));
+    assert.equal(p.frames.length, count);
+    await p.speak('Keep this ending.', 'I couldn’t confirm a check-in time.');
+    assert.equal(p.kept[0].decision, null);
+    assert.equal(p.turns.length, 0);
+    await p.ended(p.end);
+  });
+}
+
+for (const accepted of [false, true]) {
+  test('the caller’s proposed five needs Morgan’s played acceptance: ' + accepted, async t => {
+    const p = await atCheckpoint(t);
+    await p.speak('I can call at five.', 'Yes, five works.');
+    p.played('Yes,');
+    await until(() => p.events.some(e => e.type === 'playback.reported' && e.playedText === 'Yes,'));
+    assert.ok(!p.events.some(e => e.type === 'decision.recorded'));
+    if (accepted) {
+      p.played('five works.');
+      await p.hear(reflection);
+      p.played('Yes, five works.');
+    }
+    const line = accepted ? 'You agreed to check in at five o’clock.' : 'I couldn’t confirm a check-in time.';
+    await p.speak('Keep it.', line);
+    const snapshot = p.kept[0];
+    assert.equal(snapshot.proposal?.by, 'caller');
+    if (accepted) {
+      assert.ok(snapshot.decision?.outcome === 'agreed');
+      const { playbackSeq, utteranceSeq, proposalSeq } = snapshot.decision;
+      assert.equal(proposalSeq, snapshot.proposal?.seq);
+      assert.ok(snapshot.evidence.some(e => e.seq === playbackSeq && e.type === 'playback.reported' && e.playedText === 'Yes, five works.'));
+      assert.ok(snapshot.evidence.some(e => e.seq === utteranceSeq && e.type === 'caller.utterance' && e.text === 'I can call at five.'));
+    } else assert.equal(snapshot.decision, null);
+    const closed = once(p.ws, 'close');
+    p.played(line);
+    await closed;
+    await p.ended(p.end);
+    assert.equal(p.events.filter(e => e.type === 'session.ended' && e.reason === 'completed').length, 1);
+    assert.deepEqual(p.events.filter(e => e.type === 'recap.delivery').map(e => e.delivery), ['confirmed']);
+  });
+}
+
+test('extra time joins finals across 4.356 seconds and handles the same clear answer immediately', async t => {
+  for (const split of [true, false]) {
+    const p = await atCheckpoint(t);
+    await p.speak('What time?', offer.text);
+    p.played(offer.text);
+    await p.speak('Please give me extra thinking time.', 'Of course. Take your time.');
+    if (split) {
+      const count = p.frames.length;
+      p.say('I can');
+      await delay(4356);
+      assert.equal(p.frames.length, count);
+      assert.equal(p.turns.length, 0);
+      assert.ok(p.events.some(e => e.type === 'caller.fragment' && e.text === 'I can'));
+    }
+    const words = 'I can check in at four.';
+    await p.speak(split ? 'check in at four.' : words, 'That works for our check-in.');
+    assert.deepEqual(p.turns.map(t => t.callerText), [words]);
+    assert.equal(p.turns[0].history?.filter(t => t.content === 'I can').length, 0);
+    const final = p.events.find(e => e.type === 'caller.utterance' && e.text === words)!;
+    const sent = p.events.find(e => e.type === 'speech.send' && e.replyId === p.turns[0].ref.replyId)!;
+    t.diagnostic(`${split ? 'Split' : 'Straight'} final transcript to first outbound text: ${(p.observedAt.get(sent)! - p.observedAt.get(final)!).toFixed(2)} ms (fake responder).`);
+    await p.ended(p.end);
+  }
+});
+
+for (const first of ['agreed', 'deferred'] as const) {
+  test('endings in both orders, five slower rewinds from ' + first, async t => {
+    const late = Promise.withResolvers<void>();
+    const p = await atCheckpoint(t, async function* (turn) {
+      if (turn.ref.attemptId === 'A1') {
+        yield { ...turn.ref, text: 'First attempt acknowledgment.', last: false };
+        await late.promise;
+        yield { ...turn.ref, text: 'Abandoned words.', last: true };
+      } else yield { ...turn.ref, text: 'Second attempt acknowledgment.', last: true };
+    });
+    if (first === 'agreed') {
+      await p.speak('What time?', offer.text);
+      p.played(offer.text);
+    }
+    await p.speak(first === 'agreed' ? 'Sure, that works for me.' : 'Let’s leave tomorrow open.', 'First attempt acknowledgment.');
+    await p.speak('Speak slower and give me extra thinking time.', 'Of course. Take your time.');
+    for (let i = 0; i < 5; i++) {
+      await p.speak('Can we rewind?', checkpointLine);
+      const frame = p.wire.findLastIndex(f => f.token === checkpointLine);
+      const voice = p.wire.slice(0, frame).findLast(f => f.type === 'language');
+      assert.equal(voice?.ttsLanguage, 'en-US');
+      assert.match(voice?.voice ?? '', /UgBBYS2sOqTuMpoF3BR0-flash_v2-0\.8_/);
+    }
+    late.resolve();
+    p.interrupt('First attempt acknowledgment.');
+    await until(() => p.events.some(e => e.type === 'speech.dropped' && e.attemptId === 'A1'));
+    await until(() => p.events.some(e => e.type === 'playback.reported' && e.attemptId === 'A1' && e.playedText === 'First attempt acknowledgment.'));
+    const count = p.frames.length;
+    p.say('I can');
+    await delay(25);
+    assert.equal(p.frames.length, count);
+    await p.speak('talk now.', 'Second attempt acknowledgment.');
+    const turn = p.turns.at(-1)!;
+    assert.equal(turn.callerText, 'I can talk now.');
+    assert.deepEqual(turn.history, []);
+    assert.match(turn.sceneFacts, /haven’t agreed/);
+    if (first === 'deferred') {
+      await p.speak('What time would work?', offer.text);
+      p.played(offer.text);
+    }
+    await p.speak(first === 'agreed' ? 'Actually, leave tomorrow open.' : 'Sounds good.', 'Second attempt acknowledgment.');
+    const agreed = first === 'deferred';
+    await p.speak('What did we decide?', agreed ? 'We agreed to check in at four o’clock.' : 'We left tomorrow open.');
+    await p.speak('Keep it.', agreed ? 'You agreed to check in at four o’clock.' : 'Tomorrow is open.');
+    assert.equal(p.kept[0].attemptId, 'A6');
+    assert.equal(p.kept[0].decision?.outcome, agreed ? 'agreed' : 'deferred');
+    assert.ok(p.kept[0].evidence.every(e => e.attemptId === 'A6'));
+    assert.equal(p.events.filter(e => e.type === 'attempt.replayed').length, 5);
+    assert.equal(p.frames.filter(f => f.token === checkpointLine).length, 6);
+    assert.ok(!p.frames.some(f => f.token === 'Abandoned words.'));
+    await p.ended(p.end);
+  });
+}
+
+test('the coach offers an example, Morgan accepts the absence, and hold yields the floor', async t => {
+  const late = Promise.withResolvers<void>();
+  const p = await practice(t, async function* (turn, signal) {
+    if (turn.callerText === 'Are you covering the shift?') {
+      yield { ...turn.ref, text: 'I’m on duty. ', last: false };
+      await late.promise;
+      assert.ok(signal.aborted);
+      yield { ...turn.ref, text: 'Trailing words.', last: true };
+    } else yield { ...turn.ref, text: 'Thanks for continuing.', last: true };
+  });
+  p.say('Please give me an example.');
+  await until(() => p.frames.some(f => f.token?.startsWith('For example')));
+  await p.speak('I’m ready to begin.', 'Hi, this is Morgan, your shift supervisor. What’s up?');
+  await p.speak('I’m under the weather.', checkpointLine);
+  await p.speak('Are you covering the shift?', 'I’m on duty. ');
+  const count = p.frames.length;
+  p.interrupt('I’m on');
+  p.say('Hold on.');
+  await until(() => p.events.some(e => e.type === 'caller.utterance' && e.text === 'Hold on.'));
+  late.resolve();
+  await until(() => p.events.some(e => e.type === 'speech.dropped'));
+  assert.equal(p.frames.length, count);
+  await p.speak('Sorry, I was checking the schedule.', 'Thanks for continuing.');
+  assert.equal(p.turns.length, 2);
+  assert.equal(p.frames.length, count + 1);
+  await p.speak('Can we try again?', checkpointLine);
+  const closed = once(p.ws, 'close');
+  p.say('Stop, please.');
+  await closed;
+  await p.ended(p.end);
+  assert.equal(p.events.filter(e => e.type === 'session.ended' && e.reason === 'stop' && e.attemptId === 'A2').length, 1);
+});
+
+for (const end of ['hangup', 'stop', 'transport_lost', 'recap_timeout'] as const) {
+  test('first keep is final and partial recap delivery stays unconfirmed on ' + end, { timeout: 36_000 }, async t => {
+    const p = await atCheckpoint(t);
+    await p.speak('I can call at five.', 'Yes, five works.');
+    const start = performance.now();
+    await p.speak('Keep this ending.', 'I couldn’t confirm a check-in time.');
+    const snapshot = p.kept[0];
+    const frozen = JSON.stringify(snapshot);
+    const closed = once(p.ws, 'close');
+    p.played('Yes, five works.');
+    p.played('I couldn’t confirm');
+    p.say('Actually, leave tomorrow open.');
+    if (end === 'recap_timeout') await delay(1500);
+    p.say('Keep this ending.');
+    p.played('I couldn’t confirm');
+    await until(() => p.events.filter(e => e.type === 'playback.reported' && e.playedText === 'I couldn’t confirm').length === 2);
+    if (end === 'hangup') await p.ended(p.end);
+    if (end === 'stop') p.say('Stop.');
+    if (end === 'transport_lost') p.ws.terminate();
+    await closed;
+    if (end === 'recap_timeout') {
+      const elapsed = performance.now() - start;
+      assert.ok(elapsed >= 29_900 && elapsed < 31_300, 'deadline from first keep: ' + elapsed);
+      t.diagnostic(`Connected call released ${Math.round(elapsed)} ms after first keep.`);
+    }
+    await until(() => p.events.some(e => e.type === 'session.ended'));
+    await p.ended(p.end);
+    await p.ended(p.end);
+    assert.equal(p.kept.length, 1);
+    assert.equal(JSON.stringify(snapshot), frozen);
+    assert.equal(snapshot.decision, null);
+    assert.deepEqual(p.events.filter(e => e.type === 'session.ended').map(e => e.reason), [end]);
+    assert.deepEqual(p.events.filter(e => e.type === 'recap.delivery').map(e => e.delivery), ['unconfirmed']);
+    assert.equal(p.events.filter(e => e.type === 'attempt.kept').length, 1);
+    assert.ok(!p.events.some(e => e.type === 'decision.recorded'));
+    assert.equal(p.frames.filter(f => f.token === 'I couldn’t confirm a check-in time.').length, 1);
+  });
+}
+
+test('a tentative correction reopens the choice and never converts an approximation to a promise', async t => {
+  const p = await atCheckpoint(t);
+  await p.speak('How about 5:30 PM?', 'Yes, 5:30 PM works.');
+  p.played('Yes, 5:30 PM works.');
+  await p.hear(reflection);
+  await p.speak('Actually, I can call around four.', clarify);
+  await p.speak('What time did we agree on?', 'We haven’t agreed on a check-in time.');
+  await p.speak('Keep.', 'I couldn’t confirm a check-in time.');
+  assert.equal(p.kept[0].decision, null);
+  assert.ok(p.kept[0].evidence.some(e => e.type === 'choice.reopened'));
+  await p.ended(p.end);
+});
+
+test('a repeat before playback binds the new offer and ambiguous identical audio cannot confirm it', async t => {
+  const p = await atCheckpoint(t);
+  await p.speak('What would be a good time?', offer.text);
+  p.played(offer.throughText);
+  await p.speak('Could you say that again?', offer.text);
+  p.played(offer.text);
+  await p.speak('Sounds good.', 'We haven’t agreed on a check-in time.');
+  await p.speak('Keep.', 'I couldn’t confirm a check-in time.');
+  assert.equal(p.events.filter(e => e.type === 'time.proposed').length, 2);
+  assert.ok(p.events.some(e => e.type === 'playback.reported' && e.replyId === null && e.playedText === offer.text));
+  assert.equal(p.kept[0].decision, null);
+  await p.ended(p.end);
+});

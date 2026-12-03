@@ -53,3 +53,20 @@ In `replay-open`, A1 agrees to four and requests slower speech. `attempt.replaye
 | Kept recap finishes playing | `completed` | `agreed`, `open`, `replay-open` |
 
 Stop, hang-up and transport loss abort generation, cancel outstanding playback and close once. Late chunks and duplicate close reports produce no further speech or redial. A network failure stays distinct in feasibility reporting. [Twilio connection-drop guidance](https://www.twilio.com/docs/voice/conversationrelay/best-practices#handling-connection-drops)
+
+
+## Live rehearsal
+
+The preview uses the experiment plan’s checkpoint and provisional coach script. REH-1 owns the final read-aloud and wording. [Experiment plan](https://linear.app/xxvalhallaxx/document/mvp-experiment-plan-and-decision-criteria-9a0216fc2e91)
+
+`Rehearsal` owns the intro, absence, follow-up and coach reflection. Morgan’s free replies receive the current choice, caller turns from this attempt and attributable, cumulatively played Morgan words. Checkpoint, time offer, caller-proposal acceptance, factual readback and controls use application-owned lines. “Repeat” repeats the last line. “Try again” creates an attempt. Extra thinking time retains an unfinished final as `caller.fragment` until a continuation completes one `caller.utterance`. A tentative correction to a prior decision records `choice.reopened`. [Scene](../src/session/rehearsal.ts) · [Provisional script](../src/session/script.ts)
+
+The Relay adapter matches reported words to a unique, contiguous prefix of a sent reply. Matching text from multiple replies leaves attribution unknown. Before sending a chunk, applying playback to a choice, or issuing queued coaching, the application checks the originating reply, attempt and proposal or decision. A slower dispatch selects the same speaker’s ElevenLabs Flash v2 voice at 0.8 speed using a Relay language message. Normal speed is 1.0. Coach and Morgan have distinct voices. [Voice configuration](https://www.twilio.com/docs/voice/conversationrelay/voice-configuration) · [Relay messages](https://www.twilio.com/docs/voice/conversationrelay/websocket-messages)
+
+### REH-8 handoff
+
+Pass a synchronous `recap(ending: KeptEnding): string` to `createApp` to supply the spoken recap. The first keep freezes `runId`, `attemptId`, `keepSeq`, the latest proposal, the current decision and the selected attempt’s events through the keep. A deferred decision can retain the offer it declined. A reopened choice has a null decision. For agreement, look up the cited proposal, caller utterance and playback sequence in `evidence`. The default preview uses the published fixture wording. The snapshot lives in call memory. Runtime logging emits redacted events. [Types](../src/session/contract.ts)
+
+A connected call ends as `completed` after full, attributed playback of its own recap. The first keep starts one 30-second deadline. Expiry ends the connected call as `recap_timeout`. `recap.delivery` cites the keep sequence and reports `confirmed` on completion or `unconfirmed` on stop, hang-up, transport loss or expiry. The existing disconnect grace period distinguishes signed hang-up from transport loss.
+
+Run `node --test test/rehearsal.test.ts` to exercise both ending orders, partial and stale playback, delayed generation and coaching, thinking time, pace and terminal delivery through the signed adapter.
