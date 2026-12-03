@@ -11,6 +11,7 @@ type Diagnostic =
   | ({ type: 'reply.started' | 'speech.dropped' } & ReplyRef)
   | ({ type: 'model.finished'; status: MorganResult['status']; model: string; estimatedCostUsd: number | null } & ReplyRef)
   | { type: 'signature.checked'; route: 'voice' | 'end' | 'relay'; valid: boolean }
+  | { type: 'relay.configured'; runId: string; turnDetection: 'semantic'; speechTimeoutMs: number }
   | { type: 'relay.error'; runId: string; code?: number }
   | { type: 'call.duration'; runId: string; seconds: number };
 export type VoiceRecord = SessionEvent | SessionCommand | Diagnostic;

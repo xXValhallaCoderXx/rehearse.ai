@@ -117,6 +117,24 @@ test('HTTP and upgrade signatures cover the public URL, query and all form value
   assert.ok(h.events.every(e => e.type === 'signature.checked'));
 });
 
+test('the signed semantic trial changes only turn detection and its fallback timeout', async t => {
+  const h = await harness(t);
+  const body = form();
+  const baseline = await h.post(path, body);
+  const trial = await h.post(path + '?turnDetection=semantic', body);
+  assert.equal(baseline.status, 200);
+  assert.equal(trial.status, 200);
+  const baselineXml = await baseline.text();
+  const trialXml = await trial.text();
+  assert.doesNotMatch(baselineXml, /turnDetection|speechTimeout/i);
+  assert.match(trialXml, /<ConversationRelay\b[^>]* turnDetection="true"/);
+  assert.match(trialXml, /<ConversationRelay\b[^>]* speechTimeout="5000"/);
+  assert.equal(trialXml.replace(' turnDetection="true"', '').replace(' speechTimeout="5000"', ''), baselineXml);
+  const runId = trialXml.match(/name="runId" value="([0-9a-f-]+)"/)?.[1];
+  assert.deepEqual(h.events.filter(event => event.type === 'relay.configured'),
+    [{ type: 'relay.configured', runId, turnDetection: 'semantic', speechTimeoutMs: 5000 }]);
+});
+
 test('signed Relay turn streams a reply, drops a queued interrupted chunk and releases on hang-up', async t => {
   const gate = Promise.withResolvers<void>();
   const queued = Promise.withResolvers<void>();
