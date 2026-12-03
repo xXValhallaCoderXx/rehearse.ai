@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "node --watch src/server.ts",
     "start": "node dist/server.js",
+    "morgan:live": "node dist/model/live-check.js",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
     "build": "tsc -p tsconfig.build.json"
@@ -18,5 +19,8 @@
   "devDependencies": {
     "@types/node": "24.13.2",
     "typescript": "6.0.3"
+  },
+  "dependencies": {
+    "openai": "7.69.0"
   }
 }
