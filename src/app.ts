@@ -107,6 +107,12 @@ export function createApp(options: Options = {}) {
       });
       // The 6.3 SDK types this attribute as boolean; Relay accepts the speech mode on the wire.
       relay.conversationRelay.att('reportInputDuringAgentSpeech', 'speech');
+      if (new URL(origin + target).searchParams.get('turnDetection') === 'semantic') {
+        const speechTimeoutMs = 5000;
+        // The SDK types speechtimeout in lowercase. TwiML documents speechTimeout.
+        relay.conversationRelay.att({ turnDetection: 'true', speechTimeout: speechTimeoutMs });
+        observe({ type: 'relay.configured', runId, turnDetection: 'semantic', speechTimeoutMs });
+      }
       relay.parameter({ name: 'runId', value: runId });
     } else {
       const runId = new URL(origin + target).searchParams.get('run');

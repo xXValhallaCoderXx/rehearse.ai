@@ -64,6 +64,8 @@ PORT=3000 node --env-file=.env dist/server.js
 
 On the dedicated number, set the primary voice webhook (**A call comes in** in the legacy Console) to **HTTP POST** at `https://<public-host>/twilio/voice`. The TwiML supplies `wss://<public-host>/twilio/relay/` and the signed `/twilio/voice/end` callback. Use `npm start` on Railway with the hosted HTTPS origin and runtime secrets. [Twilio number configuration](https://www.twilio.com/docs/voice/quickstart/server)
 
+For the browser listening trial, set the TwiML App’s Voice Request URL to `https://<public-host>/twilio/voice?turnDetection=semantic` with HTTP POST. Twilio can end a completed turn promptly and wait up to 5,000 ms when it is uncertain. Restore the plain `/twilio/voice` URL for the baseline. [Twilio turn detection](https://www.twilio.com/docs/voice/conversationrelay/turn-detection)
+
 The AI greeting introduces Morgan and her four-o’clock offer. Each final utterance starts one streaming response. Speaking over Morgan interrupts playback. Saying “Stop, please” ends the rehearsal. Each call runs on one service process. A confirmed call end records `hangup`. After a socket close the service cancels speech immediately and waits up to 30 seconds for the signed callback before recording `transport_lost`.
 
 Run the credential-free HTTP and WebSocket emulation with `node --test test/voice.test.ts`. Print one synthetic redacted trace with:
