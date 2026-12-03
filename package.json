@@ -17,10 +17,14 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "devDependencies": {
+    "@types/jsonwebtoken": "9.0.10",
     "@types/node": "24.13.2",
+    "@types/ws": "8.18.2",
     "typescript": "6.0.3"
   },
   "dependencies": {
-    "openai": "7.69.0"
+    "openai": "7.69.0",
+    "twilio": "6.3.1",
+    "ws": "8.23.1"
   }
 }
