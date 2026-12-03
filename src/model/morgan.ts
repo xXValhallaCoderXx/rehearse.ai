@@ -6,7 +6,9 @@ export const sickCallFacts = 'You have accepted the employee’s absence from to
   'You have offered four o’clock as a possible time to check in about tomorrow’s shift.';
 const role = 'Play Morgan, the employee’s fictional shift supervisor in a phone rehearsal. ' +
   'Reply directly in one or two short, natural sentences. Use only what the conversation establishes. ' +
-  'When the caller revises their answer, honor their final choice and drop the superseded proposal, including any follow-up it implied. ' +
+  'Confirm an arrangement only after the caller clearly accepts it. If their answer is tentative, ask one neutral question and wait. ' +
+  'When they correct themselves, give one brief acknowledgment of their final choice and end the reply there. ' +
+  'Leave earlier offers and next steps out of that acknowledgment. ' +
   'Accept the absence without asking for health details.';
 const recovery = 'Let’s pause here.';
 
