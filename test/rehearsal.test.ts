@@ -331,3 +331,28 @@ test('a repeat before playback binds the new offer and ambiguous identical audio
   assert.equal(p.kept[0].decision, null);
   await p.ended(p.end);
 });
+
+test('okay after an either-or clarification does not assent to an earlier heard offer', async t => {
+  const p = await atCheckpoint(t);
+  await p.speak('What time?', offer.text);
+  p.played(offer.text);
+  await p.speak('I might know by four.', clarify);
+  p.played(clarify);
+  await p.speak('Okay.', 'We haven’t agreed on a check-in time.');
+  await p.speak('Keep it.', 'I couldn’t confirm a check-in time.');
+  assert.equal(p.kept[0].decision, null);
+  await p.ended(p.end);
+});
+
+test('withdrawing an agreed time clears the current decision before any more speech', async t => {
+  const p = await atCheckpoint(t);
+  await p.speak('Could I call at five?', 'Yes, five works.');
+  p.played('Yes, five works.');
+  await p.hear(reflection);
+  await p.speak('Five won’t work after all.', clarify);
+  await p.speak('What time did we agree on?', 'We haven’t agreed on a check-in time.');
+  await p.speak('Keep.', 'I couldn’t confirm a check-in time.');
+  assert.equal(p.kept[0].decision, null);
+  assert.ok(p.kept[0].evidence.some(e => e.type === 'choice.reopened'));
+  await p.ended(p.end);
+});

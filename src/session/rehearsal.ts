@@ -212,6 +212,7 @@ export class Rehearsal {
 
   #keep(utteranceSeq: number) {
     const keepSeq = this.#record({ type: 'attempt.kept', utteranceSeq });
+    this.#output.startRecapDeadline();
     // Capture evidence at the keep boundary. Later playback can only enter the run history.
     const evidence = this.#run.events.filter(e => e.attemptId === this.attemptId).map(e => {
       const copy = structuredClone(e);
@@ -222,7 +223,6 @@ export class Rehearsal {
     this.#kept = Object.freeze({ runId: this.#run.id, attemptId: this.attemptId, keepSeq,
       proposal: this.#proposal ? Object.freeze({ ...this.#proposal }) : null,
       decision: this.#decision ? Object.freeze({ ...this.#decision }) : null, evidence: Object.freeze(evidence) });
-    this.#output.startRecapDeadline();
     this.#say('coach', this.#recap(this.#kept), { recap: true });
   }
 
@@ -311,14 +311,15 @@ export class Rehearsal {
       return this.#acceptCaller(this.#propose({ by: 'caller', time: choice.time, utteranceSeq: seq }));
     }
     if (choice.kind === 'assent' || choice.kind === 'time') {
-      if (!this.#decision && proposal?.by === 'morgan' && this.#offerPlaybackSeq !== undefined) {
+      const answersOffer = choice.kind === 'time' || (proposal?.by === 'morgan' && this.#last?.ref.replyId === proposal.replyId);
+      if (answersOffer && !this.#decision && proposal?.by === 'morgan' && this.#offerPlaybackSeq !== undefined) {
         this.#decide({ outcome: 'agreed', time: proposal.time, proposalSeq: proposal.seq, playbackSeq: this.#offerPlaybackSeq, utteranceSeq: seq });
         return this.#answer(callerText, 'Briefly acknowledge the agreed time.', true);
       }
       return this.#say('morgan', script.readback(this.#decision), { coachAfter: true });
     }
     if (choice.kind === 'uncertain') {
-      if (this.#decision && script.correction.test(s)) {
+      if (this.#decision && (script.correction.test(s) || script.withdrawal.test(s))) {
         this.#record({ type: 'choice.reopened', utteranceSeq: seq });
         this.#proposal = this.#decision = this.#acceptingReply = this.#offerPlaybackSeq = undefined;
       }

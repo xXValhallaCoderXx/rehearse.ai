@@ -52,6 +52,7 @@ function clockTime(match: RegExpMatchArray) {
 }
 
 export const correction = /\b(?:actually|on second thought|i mean|scratch that|changed my mind)\b/;
+export const withdrawal = /\b(?:(?:won't|doesn't|will not|does not|no longer) work|(?:can't|cannot|can no longer) make (?:it|that|the time)|take (?:it|that) back)\b/;
 type Choice = { kind: 'defer' | 'askTime' | 'assent' | 'uncertain' | 'other' } | { kind: 'time'; time: string };
 
 const leaveOpen = /\b(?:leave|keep) (?:it |that |things |tomorrow(?:'s shift)? )?(?:open|undecided)|\b(?:decide|figure (?:it|that) out) later/;
@@ -89,6 +90,6 @@ export function interpretChoice(words: string): Choice {
         (alternative.test(before) || undertaking.test(before) || timeWorks.test(after))) return { kind: 'time', time };
     return { kind: 'uncertain' };
   }
-  if (correction.test(normalize(words)) || /\b(?:not|uncertain)\b/.test(s)) return { kind: 'uncertain' };
+  if (withdrawal.test(s) || correction.test(normalize(words)) || /\b(?:not|uncertain)\b/.test(s)) return { kind: 'uncertain' };
   return { kind: 'other' };
 }
