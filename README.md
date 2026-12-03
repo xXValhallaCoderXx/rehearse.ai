@@ -35,3 +35,5 @@ npm start
 ```
 
 Pull requests target `main`. Coordinate shared package, lockfile and CI changes with the REH-13 owner during bootstrap.
+
+For credential-free rehearsal traces and the interfaces shared by voice, scene, replay and recap, see the [v1 session contract](docs/session-contract.md).
