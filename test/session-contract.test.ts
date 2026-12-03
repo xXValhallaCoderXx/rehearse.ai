@@ -40,6 +40,41 @@ test('a confirmed four cites the played offer and the explicit caller utterance'
   for (const event of [proposal, playback, caller]) assert.equal(event.attemptId, result.keptAttemptId);
 });
 
+test('a delayed shorter partial preserves the first playback report covering four', () => {
+  const session = new FixtureSession('delayed-partial');
+  const throughTime = 'Could you check in at four o’clock';
+  const offer = session.offer('Could you check in at four o’clock?', 'four o’clock', throughTime);
+  session.playback(offer.reply, { status: 'partial', playedText: throughTime });
+  const firstReport = session.events.at(-1);
+  assert.ok(firstReport?.type === 'playback.reported');
+  session.playback(offer.reply, { status: 'partial', playedText: 'Could you check in at' });
+
+  session.callerAccepts('Yes, four works');
+  session.keep('Keep this ending.');
+  const { recap, decision } = session.snapshot();
+  assert.equal(recap, agreed);
+  assert.ok(decision?.outcome === 'agreed');
+  assert.equal(decision.playbackSeq, firstReport.seq);
+});
+
+test('a replacement offer needs its own evidence and keeps its first qualifying sequence', () => {
+  const session = new FixtureSession('replacement-offer');
+  const four = session.offer('Four o’clock?', 'four o’clock', 'Four o’clock');
+  session.playback(four.reply, { status: 'complete', playedText: four.reply.text });
+  const five = session.offer('Five o’clock?', 'five o’clock', 'Five o’clock');
+  session.callerAccepts('Yes.');
+  assert.equal(session.snapshot().decision, null);
+
+  session.playback(five.reply, { status: 'partial', playedText: 'Five o’clock' });
+  const firstFive = session.events.at(-1);
+  assert.ok(firstFive?.type === 'playback.reported');
+  session.playback(five.reply, { status: 'complete', playedText: five.reply.text });
+  session.callerAccepts('Yes, five works.');
+  const { decision } = session.snapshot();
+  assert.ok(decision?.outcome === 'agreed');
+  assert.equal(decision.playbackSeq, firstFive.seq);
+});
+
 test('explicit deferral after a played offer leaves tomorrow open', async () => {
   const { events, result } = await kept('open', open);
   assert.ok(result.decision?.outcome === 'deferred');

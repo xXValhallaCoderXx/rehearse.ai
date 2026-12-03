@@ -148,8 +148,8 @@ export class FixtureSession {
     const { reply } = active;
     const proposal = this.#proposal;
     const covers = (prefix: string) => reply.text.startsWith(report.playedText) && report.playedText.startsWith(prefix);
-    if (proposal?.by === 'morgan' && proposal.replyId === ids.replyId) {
-      this.#offerPlaybackSeq = covers(proposal.throughText) ? observed.seq : undefined;
+    if (proposal?.by === 'morgan' && proposal.replyId === ids.replyId && covers(proposal.throughText)) {
+      this.#offerPlaybackSeq ??= observed.seq;
     }
     if (proposal?.by === 'caller' && reply.accepts?.proposalSeq === proposal.seq &&
         covers(reply.accepts.throughText) && !this.#decision && !this.#keptAttemptId) {
