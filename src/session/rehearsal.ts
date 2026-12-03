@@ -235,50 +235,66 @@ export class Rehearsal {
     this.#record({ type: 'session.ended', ...reason });
   }
 
+  #utterance(text: string, changes: Partial<Preferences>) {
+    const utteranceSeq = this.#record({ type: 'caller.utterance', text });
+    if (Object.keys(changes).length) {
+      this.#preferences = { ...this.#preferences, ...changes };
+      this.#record({ type: 'preferences.changed', preferences: this.#preferences, utteranceSeq });
+    }
+    return utteranceSeq;
+  }
+
+  #reopen(utteranceSeq: number) {
+    if (!this.#proposal && !this.#decision) return;
+    this.#record({ type: 'choice.reopened', utteranceSeq });
+    this.#proposal = this.#decision = this.#offerPlaybackSeq = this.#acceptingReply = undefined;
+    this.#phase = 'followup';
+    this.#clarifying = false;
+  }
+
+  #clarify() {
+    if (this.#clarifying) return;
+    this.#clarifying = true;
+    this.#say('morgan', script.clarify);
+  }
+
   caller(raw: string) {
     const words = raw.trim();
     if (!words || this.#ended) return;
-    const s = script.normalize(words);
-    if (script.stopRequested(s)) {
+    const { changes, content } = script.preferences(script.normalize(words));
+    if (script.stopRequested(content)) {
       const utteranceSeq = this.#record({ type: 'caller.utterance', text: words });
       return this.#output.end({ reason: 'stop', utteranceSeq });
     }
     if (this.#kept) return;
     this.interrupt();
-    const changes = script.preferences(s);
-    const hasChanges = Object.keys(changes).length > 0;
-    const retry = script.retryRequested(s);
-    const repeat = script.repeatRequested(s);
-    const keep = script.keepRequested(s) && !!this.#checkpoint;
-    const hold = script.holdRequested(s);
-    if (retry || repeat || keep || hold || hasChanges) {
-      const seq = this.#record({ type: 'caller.utterance', text: words });
-      if (hasChanges) {
-        this.#preferences = { ...this.#preferences, ...changes };
-        this.#record({ type: 'preferences.changed', preferences: this.#preferences, utteranceSeq: seq });
-      }
+    const retry = script.retryRequested(content);
+    const repeat = script.repeatRequested(content);
+    const keep = script.keepRequested(content) && !!this.#checkpoint;
+    const hold = script.holdRequested(content);
+    const resume = this.#held && /^(?:(?:okay|ok)[, ]+)?(?:go on|continue|carry on|go ahead|i'm ready)[.! ]*$/.test(content);
+    if (retry || repeat || keep || hold || resume || !content) {
+      const seq = this.#utterance(words, changes);
       if (retry) return this.#replay(seq);
       if (keep) return this.#keep(seq);
       if (hold) { this.#held = true; return; }
-      if (repeat) return this.#repeat();
+      if (resume) this.#held = false;
+      if (resume || repeat) return this.#repeat();
       return this.#say('coach', 'Of course. Take your time.');
-    }
-    if (this.#held && /^(?:(?:okay|ok)[, ]+)?(?:go on|continue|carry on|go ahead|i'm ready)[.! ]*$/.test(s)) {
-      this.#record({ type: 'caller.utterance', text: words });
-      this.#held = false;
-      return this.#repeat();
     }
     this.#held = false;
     const callerText = this.#fragment ? this.#fragment + ' ' + words : words;
-    if (this.#preferences.wait === 'extra' && script.unfinished(script.normalize(callerText))) {
+    const s = this.#fragment ? script.preferences(script.normalize(callerText)).content : content;
+    if ((changes.wait ?? this.#preferences.wait) === 'extra' && script.unfinished(s)) {
+      if (Object.keys(changes).length) this.#utterance(words, changes);
       this.#record({ type: 'caller.fragment', text: words });
       this.#fragment = callerText.replace(/[.,!?…]+$/, '');
       return;
     }
     this.#fragment = '';
-    const seq = this.#record({ type: 'caller.utterance', text: callerText });
+    const seq = this.#utterance(callerText, changes);
     if (this.#phase === 'intro' || this.#phase === 'absence') {
-      if (script.isAbsence(script.normalize(callerText))) {
+      if (script.isAbsence(s)) {
         this.#dialogue.push({ role: 'user', content: callerText });
         this.#phase = 'followup';
         this.#checkpoint = { checkpointId: 'C1', text: script.checkpointLine };
@@ -295,18 +311,28 @@ export class Rehearsal {
       return this.#answer(callerText, 'Respond as the supervisor and give the caller room to explain why they called.');
     }
     this.#dialogue.push({ role: 'user', content: callerText });
-    if (script.asksChoice(s.split(script.correction).at(-1)!)) return this.#say('morgan', script.readback(this.#decision), { coachAfter: true });
-    const choice = script.interpretChoice(callerText);
+    const choice = script.interpretChoice(s);
+    if (choice.kind === 'readback' || (choice.kind === 'askTime' && this.#decision?.outcome === 'agreed')) {
+      return this.#say('morgan', script.readback(this.#decision), { coachAfter: true });
+    }
     if (choice.kind === 'defer') {
       this.#decide({ outcome: 'deferred', utteranceSeq: seq });
       return this.#answer(callerText, 'Acknowledge that tomorrow was left open, without offering another time.', true);
     }
-    if (choice.kind === 'askTime') { this.#phase = 'followup'; return this.#offer(); }
+    if (choice.kind === 'askTime' || choice.kind === 'changeTime') {
+      this.#phase = 'followup';
+      if (choice.kind === 'changeTime' && this.#proposal?.time === script.offer.time) {
+        this.#reopen(seq);
+        return this.#say('morgan', 'What time would work better for you?');
+      }
+      return this.#offer();
+    }
     const proposal = this.#proposal;
     if (choice.kind === 'time' && this.#decision?.outcome === 'agreed' && this.#decision.time === choice.time) {
       return this.#say('morgan', script.readback(this.#decision), { coachAfter: true });
     }
-    if (choice.kind === 'time' && (!proposal || proposal.by !== 'morgan' || proposal.time !== choice.time || !!this.#decision)) {
+    const heardOffer = proposal?.by === 'morgan' && this.#offerPlaybackSeq !== undefined && !this.#decision;
+    if (choice.kind === 'time' && (!heardOffer || proposal.time !== choice.time)) {
       this.#phase = 'followup';
       return this.#acceptCaller(this.#propose({ by: 'caller', time: choice.time, utteranceSeq: seq }));
     }
@@ -318,14 +344,18 @@ export class Rehearsal {
       }
       return this.#say('morgan', script.readback(this.#decision), { coachAfter: true });
     }
-    if (choice.kind === 'uncertain') {
-      if (this.#decision && (script.correction.test(s) || script.withdrawal.test(s))) {
-        this.#record({ type: 'choice.reopened', utteranceSeq: seq });
-        this.#proposal = this.#decision = this.#acceptingReply = this.#offerPlaybackSeq = undefined;
+    if (choice.kind === 'withdraw') {
+      // Rejecting a different time does not withdraw an existing agreement.
+      if (choice.times.length && proposal && !choice.times.includes(proposal.time)) {
+        if (this.#decision) return this.#say('morgan', script.readback(this.#decision), { coachAfter: true });
+      } else if (this.#decision?.outcome !== 'deferred') {
+        this.#reopen(seq);
       }
-      if (this.#clarifying) return;
-      this.#clarifying = true;
-      return this.#say('morgan', script.clarify);
+      return this.#clarify();
+    }
+    if (choice.kind === 'uncertain') {
+      if (choice.revised && this.#decision) this.#reopen(seq);
+      return this.#clarify();
     }
     if (this.#phase === 'reflection' && !/^(?:who|what|when|can|could|why|do|how|is)\b/.test(s)) {
       return this.#say('coach', 'Would you like to keep this ending, or try again?');

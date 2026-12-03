@@ -38,8 +38,15 @@ async function practice(t: TestContext, custom?: Respond, options: SceneOptions 
     client.say(words);
     await hear(expected, since);
   }
+  async function response(words: string) {
+    const since = client.frames.length;
+    client.say(words);
+    await until(() => client.frames.slice(since).some(f => f.type === 'text' && f.last));
+    const end = client.frames.findIndex((f, i) => i >= since && f.type === 'text' && f.last);
+    return client.frames.slice(since, end + 1).filter(f => f.type === 'text').map(f => f.token).join('');
+  }
   await hear(greeting);
-  return { ...h, ...client, end, turns, kept, hear, speak };
+  return { ...h, ...client, end, turns, kept, hear, speak, response };
 }
 
 async function atCheckpoint(t: TestContext, custom?: Respond, options?: SceneOptions) {
@@ -355,4 +362,197 @@ test('withdrawing an agreed time clears the current decision before any more spe
   assert.equal(p.kept[0].decision, null);
   assert.ok(p.kept[0].evidence.some(e => e.type === 'choice.reopened'));
   await p.ended(p.end);
+});
+
+const unconfirmed = 'We haven’t agreed on a check-in time.';
+const unconfirmedRecap = 'I couldn’t confirm a check-in time.';
+async function agreeToFour(p: Awaited<ReturnType<typeof practice>>) {
+  await p.speak('What time?', offer.text);
+  p.played(offer.text);
+  await p.speak('Okay.', 'That works for our check-in.');
+}
+
+test('an explicit refusal containing an affirmative phrase never proposes five', async t => {
+  const p = await atCheckpoint(t, undefined, { queueCoach: () => {} });
+  const answer = await p.response('There is no way I can call at five.');
+  p.played(answer);
+  const readback = await p.response('What did we decide?');
+  const recap = await p.response('Keep it.');
+  assert.deepEqual({ answer, readback, recap }, { answer: clarify, readback: unconfirmed, recap: unconfirmedRecap });
+  assert.equal(p.kept[0].proposal, null);
+  assert.equal(p.kept[0].decision, null);
+  assert.ok(!p.events.some(e => e.type === 'time.proposed' || e.type === 'decision.recorded'));
+});
+
+test('withdrawing four clears it before clarification, readback and keep', async t => {
+  const p = await atCheckpoint(t);
+  await agreeToFour(p);
+  const spoken = [await p.response('I can’t do four.'), await p.response('What did we decide?'), await p.response('Keep.')];
+  assert.deepEqual(spoken, [clarify, unconfirmed, unconfirmedRecap]);
+  assert.equal(p.kept[0].decision, null);
+  const reopened = p.events.findIndex(e => e.type === 'choice.reopened');
+  assert.ok(reopened >= 0 && reopened < p.events.findIndex(e => e.type === 'speech.send' && e.text === clarify));
+});
+
+test('one utterance defers tomorrow and changes the pace of Morgan’s acknowledgment', async t => {
+  const p = await atCheckpoint(t);
+  await agreeToFour(p);
+  const words = 'Actually, leave tomorrow open and please speak slower.';
+  const spoken = [await p.response(words), await p.response('What did we decide?'), await p.response('Keep.')];
+  assert.deepEqual(spoken, ['We can leave it there.', 'We left tomorrow open.', 'Tomorrow is open.']);
+  const utterances = p.events.filter(e => e.type === 'caller.utterance' && e.text === words);
+  assert.equal(utterances.length, 1);
+  const decision = p.kept[0].decision;
+  assert.ok(decision?.outcome === 'deferred' && p.events.some(e => e.type === 'preferences.changed' &&
+    e.utteranceSeq === decision.utteranceSeq && e.preferences.pace === 'slow'));
+  assert.ok(p.events.some(e => e.type === 'speech.send' && e.text === spoken[0] && e.pace === 'slow'));
+});
+
+test('a time reminder preserves the confirmed five and its original evidence through keep', async t => {
+  const p = await atCheckpoint(t);
+  await p.speak('I can call at five.', 'Yes, five works.');
+  p.played('Yes, five works.');
+  await p.hear(reflection);
+  const original = p.events.find(e => e.type === 'decision.recorded');
+  const spoken = [await p.response('What time should I call?'), await p.response('Keep.')];
+  assert.deepEqual(spoken, ['We agreed to check in at five o’clock.', 'You agreed to check in at five o’clock.']);
+  assert.equal(p.kept[0].decision?.seq, original?.seq);
+  assert.equal(p.events.filter(e => e.type === 'time.proposed').length, 1);
+});
+
+test('an explicit request for a different time starts a new proposal', async t => {
+  const p = await atCheckpoint(t);
+  await p.speak('I can call at five.', 'Yes, five works.');
+  p.played('Yes, five works.');
+  await p.hear(reflection);
+  assert.equal(await p.response('Could we change the check-in time?'), offer.text);
+  p.played(offer.text);
+  await p.speak('Okay.', 'That works for our check-in.');
+  await p.speak('Keep.', 'You agreed to check in at four o’clock.');
+  assert.equal(p.kept[0].proposal?.by, 'morgan');
+});
+
+test('give me a moment to think holds the floor until the next substantive turn', async t => {
+  const p = await atCheckpoint(t);
+  const before = p.frames.length;
+  p.say('Give me a moment to think.');
+  await until(() => p.events.some(e => e.type === 'caller.utterance' && e.text === 'Give me a moment to think.'));
+  assert.equal(p.turns.length, 0);
+  assert.equal(p.frames.length, before);
+  assert.equal(await p.response('Who is covering the shift?'), 'I’m the shift supervisor.');
+  assert.deepEqual(p.turns.map(turn => turn.callerText), ['Who is covering the shift?']);
+});
+
+test('extra thinking time answers a complete question ending in a preposition', async t => {
+  const p = await atCheckpoint(t);
+  await p.speak('Please give me extra thinking time.', 'Of course. Take your time.');
+  for (const question of ['What time should I call you at?', 'What time should I call you at']) {
+    const before = p.frames.length;
+    p.say(question);
+    await until(() => p.events.some(e => (e.type === 'caller.fragment' || e.type === 'caller.utterance') && e.text === question));
+    assert.ok(!p.events.some(e => e.type === 'caller.fragment' && e.text === question));
+    await p.hear(offer.text, before);
+  }
+});
+
+for (const currentMatches of [false, true]) {
+  test('ambiguous replay interruption only cancels a possible current speaker: ' + currentMatches, async t => {
+    const prefix = 'Thanks for letting me know.';
+    const first = currentMatches ? prefix + ' One more thing.' : 'I handle the shift. ';
+    const next = Promise.withResolvers<void>();
+    let signal: AbortSignal | undefined;
+    const p = await atCheckpoint(t, async function* (turn, active) {
+      signal = active;
+      yield { ...turn.ref, text: first, last: false };
+      await next.promise;
+      yield { ...turn.ref, text: 'That’s my role.', last: true };
+    });
+    await p.speak('Rewind.', checkpointLine);
+    await p.speak('What is your role?', first);
+    p.interrupt(prefix);
+    await until(() => p.events.some(e => e.type === 'playback.reported' && e.status === 'interrupted' &&
+      e.playedText === prefix && e.attemptId === null && e.replyId === null));
+    next.resolve();
+    assert.equal(signal?.aborted, currentMatches);
+    if (currentMatches) {
+      await until(() => p.events.some(e => e.type === 'speech.dropped' && e.attemptId === 'A2'));
+      assert.ok(!p.frames.some(f => f.token === 'That’s my role.'));
+    } else {
+      await p.hear('That’s my role.');
+      assert.ok(!p.events.some(e => e.type === 'speech.dropped'));
+    }
+    assert.ok(!p.events.some(e => e.type === 'decision.recorded'));
+  });
+}
+
+for (const complete of [false, true]) {
+  test('naming four after the interrupted offer is an independent proposal, acceptance played: ' + complete, async t => {
+    const p = await atCheckpoint(t);
+    await p.speak('When should I check back?', offer.text);
+    p.interrupt('Could you check in at');
+    const words = 'I can call at four.';
+    assert.equal(await p.response(words), 'Yes, four works.');
+    p.played(offer.text); // A late report about the superseded offer cannot confirm the caller's proposal.
+    p.played('Yes,');
+    await until(() => p.events.some(e => e.type === 'playback.reported' && e.playedText === 'Yes,'));
+    assert.ok(!p.events.some(e => e.type === 'decision.recorded'));
+    if (complete) { p.played('four works.'); await p.hear(reflection); }
+    assert.equal(await p.response('What did we decide?'), complete ? 'We agreed to check in at four o’clock.' : unconfirmed);
+    assert.equal(await p.response('Keep.'), complete ? 'You agreed to check in at four o’clock.' : unconfirmedRecap);
+    const { proposal, decision, evidence } = p.kept[0];
+    assert.ok(proposal?.by === 'caller' && proposal.time === 'four o’clock');
+    assert.ok(evidence.some(e => e.seq === proposal.utteranceSeq && e.type === 'caller.utterance' && e.text === words));
+    if (complete) {
+      assert.ok(decision?.outcome === 'agreed' && decision.proposalSeq === proposal.seq);
+      assert.ok(evidence.some(e => e.seq === decision.playbackSeq && e.type === 'playback.reported' && e.playedText === 'Yes, four works.'));
+    } else assert.equal(decision, null);
+  });
+}
+
+test('declining a different time preserves the agreement and a replacement clause can change it', async t => {
+  const p = await atCheckpoint(t);
+  await agreeToFour(p);
+  assert.equal(await p.response('I don’t want to call at five.'), 'We agreed to check in at four o’clock.');
+  assert.equal(p.events.filter(e => e.type === 'time.proposed').length, 1);
+  assert.equal(await p.response('Please speak more slowly. I can’t do four, but I can call at six.'), 'Yes, six works.');
+  p.played('Yes, six works.');
+  await p.hear(reflection);
+  await p.speak('What time should I call?', 'We agreed to check in at six o’clock.');
+  await p.speak('Keep.', 'You agreed to check in at six o’clock.');
+  assert.ok(p.kept[0].decision?.outcome === 'agreed' && p.kept[0].decision.time === 'six o’clock');
+});
+
+test('only an affirmative clause can create a proposal', async t => {
+  const p = await atCheckpoint(t);
+  for (const words of ['I didn’t say I can call at five.', 'Any time but five works for me.']) {
+    p.say(words);
+    await until(() => p.events.some(e => e.type === 'caller.utterance' && e.text === words));
+  }
+  await p.speak('What time did we agree on?', unconfirmed);
+  await p.speak('Keep.', unconfirmedRecap);
+  assert.equal(p.kept[0].proposal, null);
+  assert.equal(p.kept[0].decision, null);
+  assert.ok(!p.frames.some(f => f.token === 'Yes, five works.'));
+});
+
+test('a tentative alternative cannot reinstate the time the caller just withdrew', async t => {
+  const p = await atCheckpoint(t);
+  await agreeToFour(p);
+  await p.speak('I can’t do four, but I could maybe call at five.', clarify);
+  await p.speak('What did we decide?', unconfirmed);
+  await p.speak('Keep.', unconfirmedRecap);
+  assert.equal(p.kept[0].decision, null);
+  assert.equal(p.kept[0].proposal, null);
+});
+
+test('asking to change an agreed four prompts for a replacement and accepts a named new time', async t => {
+  const p = await atCheckpoint(t);
+  await agreeToFour(p);
+  await p.speak('Can we change the time we agreed on?', 'What time would work better for you?');
+  await p.speak('What did we decide?', unconfirmed);
+  await p.speak('Could we change the time we agreed on to six?', 'Yes, six works.');
+  p.played('Yes, six works.');
+  await p.hear(reflection);
+  await p.speak('Keep.', 'You agreed to check in at six o’clock.');
+  assert.equal(p.kept[0].proposal?.by, 'caller');
 });

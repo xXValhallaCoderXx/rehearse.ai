@@ -166,10 +166,13 @@ export class RelaySession {
     }
     if (reply && prefix.length > reply.played.length) reply.played = prefix;
     const complete = reply?.last && prefix === reply.sent;
-    const current = reply && this.#scene.current(reply.speech);
+    // Attribution of a fact needs a unique reply. An interrupt can still yield the floor
+    // when the current reply is among the candidates, or Relay supplied no recognizable words.
+    const active = this.#active?.reply;
+    const interruptsActive = interrupted && active && (matches.length === 0 || matches.includes(active));
     this.#scene.playback(reply?.speech, { playedText: prefix, durationMs,
       status: interrupted ? 'interrupted' : complete ? 'complete' : 'partial' });
-    if (interrupted && (!reply || current)) this.#scene.interrupt();
+    if (interruptsActive) this.#scene.interrupt();
   }
 
   receive(message: Record<string, unknown>) {
