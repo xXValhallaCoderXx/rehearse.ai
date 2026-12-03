@@ -1,0 +1,31 @@
+name: Service CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Start the compiled service and check health
+        run: |
+          npm start &
+          service_pid=$!
+          trap 'kill "$service_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused \
+            --dump-header - --output "$RUNNER_TEMP/health.json" http://127.0.0.1:3000/health
+          cat "$RUNNER_TEMP/health.json"
+          node -e "require('node:assert/strict').deepEqual(require(process.argv[1]), { status: 'ok' })" "$RUNNER_TEMP/health.json"
