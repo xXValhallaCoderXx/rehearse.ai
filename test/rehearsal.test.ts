@@ -113,15 +113,13 @@ for (const unmatched of [false, true]) {
 }
 
 for (const ambiguous of ['I might have a better idea by four.', 'Maybe by then I’ll have a clearer picture.']) {
-  test('one neutral question for an ambiguous answer: ' + ambiguous, async t => {
+  test('one neutral question, then coaching if the caller is still unsure: ' + ambiguous, async t => {
     const p = await atCheckpoint(t);
     await p.speak('Do you have a time in mind?', offer.text);
     p.played(offer.text);
     await p.speak(ambiguous, clarify);
-    const count = p.frames.length;
-    p.say('I’m still not sure.');
-    await until(() => p.events.some(e => e.type === 'caller.utterance' && e.text === 'I’m still not sure.'));
-    assert.equal(p.frames.length, count);
+    const help = await p.response('I’m still not sure.');
+    assert.match(help, /example.*try again.*stop/i);
     await p.speak('Keep this ending.', 'I couldn’t confirm a check-in time.');
     assert.equal(p.kept[0].decision, null);
     assert.equal(p.turns.length, 0);
@@ -325,17 +323,35 @@ test('a tentative correction reopens the choice and never converts an approximat
   await p.ended(p.end);
 });
 
-test('a repeat before playback binds the new offer and ambiguous identical audio cannot confirm it', async t => {
+test('a repeat before the time plays binds the new offer and ambiguous identical audio cannot confirm it', async t => {
   const p = await atCheckpoint(t);
   await p.speak('What would be a good time?', offer.text);
+  p.played('Could you check in at');
+  await p.speak('Could you say that again?', offer.text);
+  p.played(offer.text);
+  const freshOffer = await p.response('Sounds good.');
+  assert.match(freshOffer, /^We haven’t agreed on a check-in time\..*four.*\?$/);
+  assert.ok(!freshOffer.includes(offer.throughText));
+  await p.speak('Keep.', 'I couldn’t confirm a check-in time.');
+  assert.equal(p.events.filter(e => e.type === 'time.proposed').length, 3);
+  assert.ok(p.events.some(e => e.type === 'playback.reported' && e.replyId === null && e.playedText === offer.text));
+  assert.equal(p.kept[0].decision, null);
+  await p.ended(p.end);
+});
+
+test('a literal repeat of a heard offer keeps its original proof in this attempt', async t => {
+  const p = await atCheckpoint(t);
+  await p.speak('What time?', offer.text);
   p.played(offer.throughText);
   await p.speak('Could you say that again?', offer.text);
   p.played(offer.text);
-  await p.speak('Sounds good.', 'We haven’t agreed on a check-in time.');
-  await p.speak('Keep.', 'I couldn’t confirm a check-in time.');
-  assert.equal(p.events.filter(e => e.type === 'time.proposed').length, 2);
-  assert.ok(p.events.some(e => e.type === 'playback.reported' && e.replyId === null && e.playedText === offer.text));
-  assert.equal(p.kept[0].decision, null);
+  await p.speak('Okay.', 'That works for our check-in.');
+  await p.speak('Keep.', 'You agreed to check in at four o’clock.');
+  const decision = p.kept[0].decision;
+  assert.ok(decision?.outcome === 'agreed');
+  const heard = p.kept[0].evidence.find(e => e.seq === decision.playbackSeq);
+  assert.ok(heard?.type === 'playback.reported' && heard.playedText === offer.throughText);
+  assert.ok(p.events.some(e => e.type === 'playback.reported' && e.playedText === offer.text && e.replyId === null));
   await p.ended(p.end);
 });
 
@@ -564,6 +580,29 @@ async function callerAgreement(p: Awaited<ReturnType<typeof practice>>, time: st
   await until(() => p.events.slice(start).some(e => e.type === 'decision.recorded' && e.outcome === 'agreed'));
   return acceptance;
 }
+
+test('mentioning a retry on the bus leaves the active attempt and its agreement intact', async t => {
+  const p = await atCheckpoint(t);
+  await callerAgreement(p, 'five');
+  await p.hear(reflection);
+  await p.response('My bus pass didn’t scan. I have to try again tomorrow.');
+  assert.ok(!p.events.some(e => e.type === 'attempt.replayed'));
+  await p.speak('Keep.', 'You agreed to check in at five o’clock.');
+  assert.equal(p.kept[0].attemptId, 'A1');
+  p.played('You agreed to check in at five o’clock.');
+  await until(() => p.events.some(e => e.type === 'session.ended' && e.reason === 'completed'));
+});
+
+test('a time reminder after leaving tomorrow open preserves the kept decision', async t => {
+  const p = await atCheckpoint(t);
+  await p.speak('Leave tomorrow open.', 'We can leave it there.');
+  await p.speak('What time should I call?', 'We left tomorrow open.');
+  await p.speak('Keep.', 'Tomorrow is open.');
+  assert.equal(p.kept[0].decision?.outcome, 'deferred');
+  assert.equal(p.kept[0].proposal, null);
+  p.played('Tomorrow is open.');
+  await until(() => p.events.some(e => e.type === 'session.ended' && e.reason === 'completed'));
+});
 
 test('a withdrawal naming only the hour resolves against the active four PM', async t => {
   const p = await atCheckpoint(t, undefined, { queueCoach: () => {} });

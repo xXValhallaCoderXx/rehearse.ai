@@ -96,11 +96,13 @@ test('signed Relay turn streams a reply, drops a queued interrupted chunk and re
 
 test('ambiguous playback stays unattributed; late interrupts keep their original reply', async t => {
   const gate = Promise.withResolvers<void>();
+  const first = 'What is your role?';
+  const second = 'Who is covering the shift?';
   let activeSignal: AbortSignal | undefined;
   const h = await harness(t, async function* (turn, signal) {
-    const text = turn.callerText === 'First' ? 'Of course. First answer.' : 'Of course. Second answer.';
-    yield { ...turn.ref, text, last: turn.callerText === 'First' };
-    if (turn.callerText === 'Second') {
+    const text = turn.callerText === first ? 'Of course. First answer.' : 'Of course. Second answer.';
+    yield { ...turn.ref, text, last: turn.callerText === first };
+    if (turn.callerText === second) {
       activeSignal = signal;
       await gate.promise;
       yield { ...turn.ref, attemptId: 'A0', text: 'Wrong attempt.', last: true };
@@ -111,9 +113,9 @@ test('ambiguous playback stays unattributed; late interrupts keep their original
   const { runId, end } = await h.invite();
   const { frames, send } = await h.connect(runId);
   send({ type: 'prompt', last: true, voicePrompt: 'I’m sick.' });
-  send({ type: 'prompt', last: true, voicePrompt: 'First' });
+  send({ type: 'prompt', last: true, voicePrompt: first });
   await until(() => frames.length === 3);
-  send({ type: 'prompt', last: true, voicePrompt: 'Second' });
+  send({ type: 'prompt', last: true, voicePrompt: second });
   await until(() => !!activeSignal);
   send({ type: 'info', name: 'tokensPlayed', value: 'Of course.' });
   send({ type: 'interrupt', utteranceUntilInterrupt: 'Of course. First', durationUntilInterruptMs: 420 });

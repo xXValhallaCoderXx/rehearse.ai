@@ -45,9 +45,20 @@ export type EndReason =
   | { reason: 'hangup'; endedBy: 'caller' | 'unknown' }
   | { reason: 'transport_lost' };
 
+export type PendingQuestion = {
+  speaker: 'coach' | 'morgan';
+  expects: 'start' | 'absence' | 'availability' | 'time' | 'offer' | 'choice' | 'reflection';
+  text: string;
+  replyId: string;
+  proposalSeq?: number;
+  playbackSeq?: number;
+};
+
 export type AttemptEvent =
   | { type: 'session.started'; preferences: Preferences }
   | { type: 'checkpoint.saved'; checkpointId: string; text: string }
+  | ({ type: 'question.asked' } & PendingQuestion)
+  | { type: 'question.heard'; replyId: string; proposalSeq: number; playbackSeq: number }
   | { type: 'caller.utterance'; text: string }
   | { type: 'caller.fragment'; text: string }
   | ({ type: 'reply.planned' } & Omit<PlannedReply, 'runId' | 'attemptId'>)

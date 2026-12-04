@@ -1,17 +1,17 @@
 import type { DialogueTurn, MorganTurn } from '../model/morgan.ts';
-import type { AttemptEvent, Decision, EndReason, EventData, KeptEnding, Playback, Preferences, Recap, ReplyRef,
+import type { AttemptEvent, Decision, EndReason, EventData, KeptEnding, PendingQuestion, Playback, Preferences, Recap, ReplyRef,
   SessionEvent, TimeProposal } from './contract.ts';
 import * as script from './script.ts';
 
 export type Speech = {
   ref: ReplyRef; speaker: 'coach' | 'morgan'; pace: Preferences['pace']; basis: number;
   text?: string; turn?: MorganTurn; accepts?: { proposalSeq: number; throughText: string };
-  coachAfter?: boolean; recap?: boolean;
+  coachAfter?: boolean; recap?: boolean; returnTo?: PendingQuestion;
 };
 
 type Output = {
   speak: (speech: Speech) => void;
-  alreadySent: (text: string) => boolean;
+  alreadySent: (text: string, exceptReplyId?: string) => boolean;
   cancel: () => void;
   end: (reason: EndReason) => void;
   queueCoach: (ready: () => void) => void;
@@ -50,14 +50,15 @@ export class Rehearsal {
   #preferences: Preferences = { pace: 'normal', wait: 'normal' };
   #proposal?: TimeProposal & { seq: number };
   #decision?: Decision & { seq: number };
-  #offerPlaybackSeq?: number;
+  #question?: PendingQuestion;
+  #explainedOption?: 'open' | 'time';
   #acceptingReply?: Speech;
   #current?: Speech;
   #last?: Speech;
   #coachQueuedFor?: Speech;
   #kept?: KeptEnding;
   #held = false;
-  #clarifying = false;
+  #detours = 0;
   #fragment = '';
   #ended = false;
   #dialogue: (DialogueTurn & { replyId?: string })[] = [];
@@ -73,7 +74,7 @@ export class Rehearsal {
 
   start() {
     this.#record({ type: 'session.started', preferences: this.#preferences });
-    this.#say('coach', script.greeting);
+    this.#ask('coach', 'start', script.greeting);
   }
 
   #record(data: AttemptEvent) {
@@ -106,6 +107,20 @@ export class Rehearsal {
     Object.assign(speech, details, { text });
     this.planned(speech, text);
     this.#output.speak(speech);
+    return speech;
+  }
+
+  #setQuestion(question: PendingQuestion) {
+    this.#question = question;
+    this.#record({ type: 'question.asked', ...question });
+  }
+
+  #ask(speaker: Speech['speaker'], expects: PendingQuestion['expects'], text: string, prefix = '',
+       evidence?: Pick<PendingQuestion, 'proposalSeq' | 'playbackSeq'>) {
+    const speech = this.#new(speaker);
+    this.planned(speech, prefix + text);
+    this.#setQuestion({ speaker, expects, text, replyId: speech.ref.replyId, ...evidence });
+    this.#output.speak(speech);
   }
 
   planned(speech: Speech, text: string) {
@@ -114,7 +129,7 @@ export class Rehearsal {
       pace: speech.pace, text, ...(speech.accepts && { accepts: speech.accepts }) });
   }
 
-  #answer(callerText: string, instruction: string, coachAfter = false) {
+  #answer(callerText: string, instruction: string, coachAfter = false, returnTo?: PendingQuestion) {
     // The last dialogue entry is the current caller turn. The model receives that turn separately.
     const history = this.#dialogue.slice(0, -1).filter(t => t.content).map(({ role, content }) => ({ role, content }));
     const speech = this.#new('morgan');
@@ -124,31 +139,46 @@ export class Rehearsal {
       'Only the assistant words in the dialogue have attributable playback. The application handles offers, agreements, and coaching.';
     speech.turn = { ref: speech.ref, sceneFacts, history, callerText };
     speech.coachAfter = coachAfter;
+    speech.returnTo = returnTo;
     this.#output.speak(speech);
   }
 
   #propose(proposal: TimeProposal) {
     this.#proposal = { ...proposal, seq: this.#record({ type: 'time.proposed', ...proposal }) };
-    this.#offerPlaybackSeq = undefined;
+    this.#question = undefined;
     this.#decision = undefined;
     this.#acceptingReply = undefined;
-    this.#clarifying = false;
     return this.#proposal;
   }
 
-  #offer(prefix = '') {
+  #offer(prefix = '', distinguish = false) {
+    let wording = script.offer;
+    if (distinguish) {
+      const fresh = [
+        { text: 'Would four o’clock work for your check-in?', throughText: 'Would four' },
+        { text: 'Can we plan on a call at four o’clock?', throughText: 'Can we plan on a call at four' },
+        { text: 'Does checking in at four o’clock work for you?', throughText: 'Does checking in at four' },
+      ].find(line => !this.#output.alreadySent(line.throughText));
+      if (!fresh) {
+        this.#proposal = undefined;
+        return this.#ask('morgan', 'time', 'What time would work for you?', prefix);
+      }
+      wording = { ...script.offer, ...fresh };
+    }
     const speech = this.#new('morgan');
-    const { time, throughText, text } = script.offer;
-    this.#propose({ by: 'morgan', time, throughText: prefix + throughText, replyId: speech.ref.replyId });
+    const { time, throughText, text } = wording;
+    const proposal = this.#propose({ by: 'morgan', time, throughText: prefix + throughText, replyId: speech.ref.replyId });
     speech.basis = this.#basis;
     this.planned(speech, prefix + text);
+    this.#setQuestion({ speaker: 'morgan', expects: 'offer', text, replyId: speech.ref.replyId, proposalSeq: proposal.seq });
     this.#output.speak(speech);
   }
 
   #decide(decision: Decision) {
     this.#decision = { ...decision, seq: this.#record({ type: 'decision.recorded', ...decision }) };
     this.#acceptingReply = undefined;
-    this.#clarifying = false;
+    this.#question = undefined;
+    this.#detours = 0;
   }
 
   #acceptCaller(proposal: TimeProposal & { seq: number }, prefix = '') {
@@ -163,18 +193,21 @@ export class Rehearsal {
       const turn = this.#dialogue.find(t => t.replyId === speech.ref.replyId);
       if (turn && report.playedText.length > turn.content.length) turn.content = report.playedText;
     }
-    if (!speech || !this.current(speech)) return;
+    if (!speech || speech.ref.attemptId !== this.attemptId) return;
     const proposal = this.#proposal;
     if (!this.#kept && !this.#decision && proposal) {
-      if (proposal.by === 'morgan' && proposal.replyId === speech.ref.replyId && report.playedText.startsWith(proposal.throughText)) {
-        this.#offerPlaybackSeq ??= seq;
+      const question = this.#question;
+      if (proposal.by === 'morgan' && question?.proposalSeq === proposal.seq && question.playbackSeq === undefined &&
+          proposal.replyId === speech.ref.replyId && report.playedText.startsWith(proposal.throughText)) {
+        question.playbackSeq = seq;
+        this.#record({ type: 'question.heard', replyId: speech.ref.replyId, proposalSeq: proposal.seq, playbackSeq: seq });
       }
-      if (proposal.by === 'caller' && speech.accepts?.proposalSeq === proposal.seq && report.playedText.startsWith(speech.accepts.throughText)) {
+      if (this.current(speech) && proposal.by === 'caller' && speech.accepts?.proposalSeq === proposal.seq && report.playedText.startsWith(speech.accepts.throughText)) {
         this.#decide({ outcome: 'agreed', time: proposal.time, proposalSeq: proposal.seq, playbackSeq: seq, utteranceSeq: proposal.utteranceSeq });
         this.#acceptingReply = speech;
       }
     }
-    if (report.status !== 'complete') return;
+    if (!this.current(speech) || report.status !== 'complete') return;
     if (speech.recap) {
       this.#output.end({ reason: 'completed' });
     } else if (speech.coachAfter && this.#coachQueuedFor !== speech) {
@@ -182,8 +215,10 @@ export class Rehearsal {
       this.#output.queueCoach(() => {
         if (!this.current(speech) || this.#kept) return;
         this.#phase = 'reflection';
-        this.#say('coach', script.reflection);
+        this.#ask('coach', 'reflection', script.reflection);
       });
+    } else if (speech.returnTo && this.#question === speech.returnTo && !this.#held && !this.#kept) {
+      this.#repeatQuestion('', true);
     }
   }
 
@@ -192,17 +227,34 @@ export class Rehearsal {
     const fromAttemptId = this.attemptId;
     this.#attempt++;
     this.#phase = 'followup';
-    this.#proposal = this.#decision = this.#offerPlaybackSeq = this.#acceptingReply = undefined;
+    this.#proposal = this.#decision = this.#acceptingReply = this.#question = this.#explainedOption = undefined;
     this.#fragment = '';
-    this.#held = this.#clarifying = false;
+    this.#held = false;
+    this.#detours = 0;
     this.#dialogue = [];
     this.#record({ type: 'attempt.replayed', fromAttemptId, checkpointId: this.#checkpoint.checkpointId, utteranceSeq });
-    this.#say('morgan', this.#checkpoint.text);
+    this.#ask('morgan', 'availability', this.#checkpoint.text);
+  }
+
+  #repeatQuestion(prefix = '', distinguish = false) {
+    const question = this.#question;
+    if (!question) {
+      if (this.#decision) return this.#ask('coach', 'reflection', script.reflection, prefix);
+      if (this.#proposal?.by === 'caller') return this.#acceptCaller(this.#proposal, prefix);
+      return this.#ask('morgan', 'choice', script.clarify, prefix);
+    }
+    if (question.expects === 'offer') {
+      if (!question.playbackSeq) return this.#offer(prefix, distinguish);
+      return this.#ask(question.speaker, 'offer', question.text, prefix,
+        { proposalSeq: question.proposalSeq, playbackSeq: question.playbackSeq });
+    }
+    this.#ask(question.speaker, question.expects, question.text, prefix);
   }
 
   #repeat() {
     const last = this.#last;
-    if (last && !this.#decision && this.#proposal?.by === 'morgan' && this.#proposal.replyId === last.ref.replyId) return this.#offer();
+    if (last?.speaker === 'coach' && this.#question?.speaker === 'morgan') return this.#repeatQuestion('', true);
+    if (this.#question?.expects === 'offer' && this.#question.replyId === last?.ref.replyId) return this.#repeatQuestion();
     if (last?.accepts && this.#proposal?.by === 'caller' && !this.#decision) return this.#acceptCaller(this.#proposal);
     const played = this.#dialogue.find(t => t.replyId === last?.ref.replyId)?.content;
     const text = last?.text || played;
@@ -247,44 +299,68 @@ export class Rehearsal {
   #reopen(utteranceSeq: number) {
     if (!this.#proposal && !this.#decision) return;
     this.#record({ type: 'choice.reopened', utteranceSeq });
-    this.#proposal = this.#decision = this.#offerPlaybackSeq = this.#acceptingReply = undefined;
+    this.#proposal = this.#decision = this.#question = this.#acceptingReply = undefined;
     this.#phase = 'followup';
-    this.#clarifying = false;
+    this.#detours = 0;
   }
 
-  #clarify(prefix = '') {
-    if (this.#clarifying) {
-      if (prefix) this.#say('morgan', prefix.trimEnd());
-      return;
-    }
-    this.#clarifying = true;
-    this.#say('morgan', prefix + script.clarify);
+  #help(prefix = '') {
+    const example = this.#decision
+      ? 'You could say “keep this ending” or “try again.”'
+      : 'For example, you could name a time to call, or say “leave tomorrow open.”';
+    this.#say('coach', prefix + 'Coach here. ' + example + ' Would you like an example, to try again, or to stop?');
+  }
+
+  #example() {
+    const text = this.#decision
+      ? 'For example, you could say “keep this ending” to hear the recap, or “try again” to return to Morgan’s question.'
+      : 'For example, you could say “I can check in at five” or “I’d like to leave tomorrow open.” What would you like to say to Morgan?';
+    this.#say('coach', text);
+  }
+
+  #recover(clarify: boolean, prefix = '') {
+    this.#detours = Math.min(2, this.#detours + 1);
+    if (this.#detours === 2) return this.#help(prefix);
+    if (clarify) return this.#ask('morgan', 'choice', script.clarify, prefix);
+    return this.#repeatQuestion(prefix, true);
   }
 
   caller(raw: string) {
     const words = raw.trim();
     if (!words || this.#ended) return;
-    const { changes, content } = script.preferences(script.normalize(words));
-    if (script.stopRequested(content)) {
+    const normalized = script.normalize(words);
+    if (script.stopRequested(normalized, this.#fragment)) {
       const utteranceSeq = this.#record({ type: 'caller.utterance', text: words });
       return this.#output.end({ reason: 'stop', utteranceSeq });
     }
     if (this.#kept) return;
     this.interrupt();
+    const { changes, content } = script.preferences(normalized);
     const retry = script.retryRequested(content);
     const repeat = script.repeatRequested(content);
+    const repeatQuestion = script.repeatQuestionRequested(content);
     const keep = script.keepRequested(content) && !!this.#checkpoint;
     const hold = script.holdRequested(content);
     const resume = this.#held && /^(?:(?:okay|ok)[, ]+)?(?:go on|continue|carry on|go ahead|i'm ready)[.! ]*$/.test(content);
-    if (retry || repeat || keep || hold || resume || !content) {
+    if (retry || repeat || repeatQuestion || keep || hold || resume || !content) {
       const seq = this.#utterance(words, changes);
       if (retry) return this.#replay(seq);
       if (keep) return this.#keep(seq);
       if (hold) { this.#held = true; return; }
-      if (resume) this.#held = false;
-      if (resume || repeat) return this.#repeat();
+      if (resume || repeatQuestion || repeat) {
+        this.#held = false;
+        this.#fragment = '';
+        if (repeatQuestion) {
+          this.#detours = Math.max(1, this.#detours);
+          return this.#repeatQuestion('', true);
+        }
+        if (resume) return this.#repeatQuestion('', true);
+        return this.#repeat();
+      }
+      if (this.#held) return;
       return this.#say('coach', 'Of course. Take your time.');
     }
+    const continuing = this.#held || !!this.#fragment;
     this.#held = false;
     const callerText = this.#fragment ? this.#fragment + ' ' + words : words;
     const s = this.#fragment ? script.preferences(script.normalize(callerText)).content : content;
@@ -302,52 +378,75 @@ export class Rehearsal {
         this.#phase = 'followup';
         this.#checkpoint = { checkpointId: 'C1', text: script.checkpointLine };
         this.#record({ type: 'checkpoint.saved', ...this.#checkpoint });
-        return this.#say('morgan', this.#checkpoint.text);
+        this.#detours = 0;
+        return this.#ask('morgan', 'availability', this.#checkpoint.text);
       }
-      if (script.wantsExample(s)) return this.#say('coach', 'For example, “Hi Morgan, I’m sick and can’t come in today.” You can use your own words. Say start when you’re ready.');
+      if (script.wantsExample(s)) return this.#ask('coach', 'start', 'For example, “Hi Morgan, I’m sick and can’t come in today.” You can use your own words. Say start when you’re ready.');
       if (script.startsScene(s)) {
         this.#phase = 'absence';
-        return this.#say('morgan', 'Hi, this is Morgan, your shift supervisor. What’s up?');
+        return this.#ask('morgan', 'absence', 'Hi, this is Morgan, your shift supervisor. What’s up?');
       }
-      if (this.#phase === 'intro') return this.#say('coach', 'Would you like an example, or are you ready to start with Morgan?');
+      if (this.#phase === 'intro') return this.#ask('coach', 'start', 'Would you like an example, or are you ready to start with Morgan?');
       this.#dialogue.push({ role: 'user', content: callerText });
-      return this.#answer(callerText, 'Respond as the supervisor and give the caller room to explain why they called.');
+      if (this.#detours++ > 0) {
+        return this.#say('coach', 'You can tell Morgan why you called, ask me for an example, or stop.');
+      }
+      return this.#answer(callerText, 'Respond briefly as the supervisor using the known facts. Leave the question to the application.', false, this.#question);
     }
     this.#dialogue.push({ role: 'user', content: callerText });
-    const { choice, readBack, explanation } = script.sceneTurn(s);
+    const pending = this.#question;
+    const explainedOption = this.#explainedOption;
+    this.#explainedOption = undefined;
+    if (script.helpRequested(s)) return this.#example();
+    const sideAnswer = script.sideAnswer(s);
+    if (sideAnswer) return this.#recover(false, sideAnswer + ' ');
+    const turn = script.sceneTurn(s, {
+      expectsAvailability: pending?.expects === 'availability',
+      expectsTime: pending?.expects === 'time' || pending?.expects === 'offer' || pending?.expects === 'choice',
+      decisionMade: !!this.#decision, explainedOption,
+    });
+    const { choice, readBack, explanation } = turn;
+    this.#explainedOption = turn.explainedOption;
     const prefix = explanation ? explanation + ' ' : '';
-    const readDecision = () => this.#say('morgan', prefix + script.readback(this.#decision), { coachAfter: true });
-    if (choice.kind === 'readback' || (choice.kind === 'askTime' && this.#decision?.outcome === 'agreed')) return readDecision();
+    const readDecision = () => this.#say('morgan', prefix + script.readback(this.#decision), { coachAfter: !!this.#decision });
+    if (choice.kind === 'readback' || (choice.kind === 'askTime' && this.#decision)) return readDecision();
     if (choice.kind === 'defer') {
       this.#decide({ outcome: 'deferred', utteranceSeq: seq });
       if (readBack || explanation) return readDecision();
       return this.#answer(callerText, 'Acknowledge that tomorrow was left open, without offering another time.', true);
     }
     if (choice.kind === 'askTime' || choice.kind === 'changeTime') {
+      this.#detours = 0;
       this.#phase = 'followup';
       if (choice.kind === 'changeTime' && this.#proposal?.time === script.offer.time) {
         this.#reopen(seq);
-        return this.#say('morgan', prefix + 'What time would work better for you?');
+        return this.#ask('morgan', 'time', 'What time would work better for you?', prefix);
       }
       return this.#offer(prefix);
     }
     const proposal = this.#proposal;
-    const heardOffer = proposal?.by === 'morgan' && this.#offerPlaybackSeq !== undefined && !this.#decision;
+    const playbackSeq = pending?.expects === 'offer' && pending.proposalSeq === proposal?.seq ? pending.playbackSeq : undefined;
+    const heardOffer = proposal?.by === 'morgan' && playbackSeq !== undefined && !this.#decision;
     if (choice.kind === 'time') {
       const activeTime = this.#decision?.outcome === 'deferred' ? undefined : proposal?.time;
       const time = (activeTime && script.resolveTimeReference(choice.time, activeTime)) ?? choice.time;
       if (this.#decision?.outcome === 'agreed' && this.#decision.time === time) return readDecision();
       if (!heardOffer || proposal.time !== time) {
         this.#phase = 'followup';
+        this.#detours = 0;
         return this.#acceptCaller(this.#propose({ by: 'caller', time, utteranceSeq: seq }), prefix);
       }
     }
     if (choice.kind === 'assent' || choice.kind === 'time') {
-      const answersOffer = choice.kind === 'time' || (proposal?.by === 'morgan' && this.#last?.ref.replyId === proposal.replyId);
-      if (answersOffer && !this.#decision && proposal?.by === 'morgan' && this.#offerPlaybackSeq !== undefined) {
-        this.#decide({ outcome: 'agreed', time: proposal.time, proposalSeq: proposal.seq, playbackSeq: this.#offerPlaybackSeq, utteranceSeq: seq });
+      if (pending?.expects === 'availability' && !this.#decision) { this.#detours = 0; return this.#offer(prefix); }
+      if (heardOffer) {
+        this.#decide({ outcome: 'agreed', time: proposal.time, proposalSeq: proposal.seq, playbackSeq, utteranceSeq: seq });
         if (readBack || explanation) return readDecision();
         return this.#answer(callerText, 'Briefly acknowledge the agreed time.', true);
+      }
+      if (pending?.expects === 'offer' && proposal?.by === 'morgan' &&
+          this.#output.alreadySent(proposal.throughText, proposal.replyId)) {
+        return this.#offer(script.readback() + ' ', true);
       }
       return readDecision();
     }
@@ -358,17 +457,22 @@ export class Rehearsal {
       } else if (this.#decision?.outcome !== 'deferred') {
         this.#reopen(seq);
       }
-      return readBack ? readDecision() : this.#clarify(prefix);
+      return readBack ? readDecision() : this.#recover(true, prefix);
     }
     if (choice.kind === 'uncertain') {
       if (choice.revised && this.#decision) this.#reopen(seq);
-      return readBack ? readDecision() : this.#clarify(prefix);
+      return readBack ? readDecision() : this.#recover(true, prefix);
     }
     if (readBack) return readDecision();
     if (explanation) return this.#say('morgan', explanation);
-    if (this.#phase === 'reflection' && !/^(?:who|what|when|can|could|why|do|how|is)\b/.test(s)) {
-      return this.#say('coach', 'Would you like to keep this ending, or try again?');
+    if (continuing || script.sideQuestion(s) || /^(?:hello|can you hear me|are you (?:still )?there)[?.! ]*$/.test(s)) {
+      if (++this.#detours > 2) return this.#help();
+      return this.#answer(callerText, 'Answer briefly using only the known scene facts. If a detail is unknown, say so. The application will ask the pending question again.', false, pending);
     }
-    this.#answer(callerText, 'Answer the caller briefly. For an unclear choice ask one neutral question. Do not make a new arrangement.');
+    if (this.#decision) {
+      if (++this.#detours > 1) return this.#help();
+      return this.#ask('coach', 'reflection', 'Would you like to keep this ending, or try again?');
+    }
+    return this.#recover(false);
   }
 }
