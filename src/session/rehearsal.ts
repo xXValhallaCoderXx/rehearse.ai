@@ -11,6 +11,7 @@ export type Speech = {
 
 type Output = {
   speak: (speech: Speech) => void;
+  alreadySent: (text: string) => boolean;
   cancel: () => void;
   end: (reason: EndReason) => void;
   queueCoach: (ready: () => void) => void;
@@ -135,13 +136,12 @@ export class Rehearsal {
     return this.#proposal;
   }
 
-  #offer() {
+  #offer(prefix = '') {
     const speech = this.#new('morgan');
     const { time, throughText, text } = script.offer;
-    this.#propose({ by: 'morgan', time, throughText, replyId: speech.ref.replyId });
+    this.#propose({ by: 'morgan', time, throughText: prefix + throughText, replyId: speech.ref.replyId });
     speech.basis = this.#basis;
-    speech.text = text;
-    this.planned(speech, text);
+    this.planned(speech, prefix + text);
     this.#output.speak(speech);
   }
 
@@ -151,8 +151,8 @@ export class Rehearsal {
     this.#clarifying = false;
   }
 
-  #acceptCaller(proposal: TimeProposal & { seq: number }) {
-    const throughText = 'Yes, ' + proposal.time.replace(' o’clock', '') + ' works';
+  #acceptCaller(proposal: TimeProposal & { seq: number }, prefix = '') {
+    const throughText = prefix + script.acceptance(proposal.time, this.#output.alreadySent);
     this.#say('morgan', throughText + '.', { accepts: { proposalSeq: proposal.seq, throughText }, coachAfter: true });
   }
 
@@ -252,10 +252,13 @@ export class Rehearsal {
     this.#clarifying = false;
   }
 
-  #clarify() {
-    if (this.#clarifying) return;
+  #clarify(prefix = '') {
+    if (this.#clarifying) {
+      if (prefix) this.#say('morgan', prefix.trimEnd());
+      return;
+    }
     this.#clarifying = true;
-    this.#say('morgan', script.clarify);
+    this.#say('morgan', prefix + script.clarify);
   }
 
   caller(raw: string) {
@@ -311,52 +314,58 @@ export class Rehearsal {
       return this.#answer(callerText, 'Respond as the supervisor and give the caller room to explain why they called.');
     }
     this.#dialogue.push({ role: 'user', content: callerText });
-    const choice = script.interpretChoice(s);
-    if (choice.kind === 'readback' || (choice.kind === 'askTime' && this.#decision?.outcome === 'agreed')) {
-      return this.#say('morgan', script.readback(this.#decision), { coachAfter: true });
-    }
+    const { choice, readBack, explanation } = script.sceneTurn(s);
+    const prefix = explanation ? explanation + ' ' : '';
+    const readDecision = () => this.#say('morgan', prefix + script.readback(this.#decision), { coachAfter: true });
+    if (choice.kind === 'readback' || (choice.kind === 'askTime' && this.#decision?.outcome === 'agreed')) return readDecision();
     if (choice.kind === 'defer') {
       this.#decide({ outcome: 'deferred', utteranceSeq: seq });
+      if (readBack || explanation) return readDecision();
       return this.#answer(callerText, 'Acknowledge that tomorrow was left open, without offering another time.', true);
     }
     if (choice.kind === 'askTime' || choice.kind === 'changeTime') {
       this.#phase = 'followup';
       if (choice.kind === 'changeTime' && this.#proposal?.time === script.offer.time) {
         this.#reopen(seq);
-        return this.#say('morgan', 'What time would work better for you?');
+        return this.#say('morgan', prefix + 'What time would work better for you?');
       }
-      return this.#offer();
+      return this.#offer(prefix);
     }
     const proposal = this.#proposal;
-    if (choice.kind === 'time' && this.#decision?.outcome === 'agreed' && this.#decision.time === choice.time) {
-      return this.#say('morgan', script.readback(this.#decision), { coachAfter: true });
-    }
     const heardOffer = proposal?.by === 'morgan' && this.#offerPlaybackSeq !== undefined && !this.#decision;
-    if (choice.kind === 'time' && (!heardOffer || proposal.time !== choice.time)) {
-      this.#phase = 'followup';
-      return this.#acceptCaller(this.#propose({ by: 'caller', time: choice.time, utteranceSeq: seq }));
+    if (choice.kind === 'time') {
+      const activeTime = this.#decision?.outcome === 'deferred' ? undefined : proposal?.time;
+      const time = (activeTime && script.resolveTimeReference(choice.time, activeTime)) ?? choice.time;
+      if (this.#decision?.outcome === 'agreed' && this.#decision.time === time) return readDecision();
+      if (!heardOffer || proposal.time !== time) {
+        this.#phase = 'followup';
+        return this.#acceptCaller(this.#propose({ by: 'caller', time, utteranceSeq: seq }), prefix);
+      }
     }
     if (choice.kind === 'assent' || choice.kind === 'time') {
       const answersOffer = choice.kind === 'time' || (proposal?.by === 'morgan' && this.#last?.ref.replyId === proposal.replyId);
       if (answersOffer && !this.#decision && proposal?.by === 'morgan' && this.#offerPlaybackSeq !== undefined) {
         this.#decide({ outcome: 'agreed', time: proposal.time, proposalSeq: proposal.seq, playbackSeq: this.#offerPlaybackSeq, utteranceSeq: seq });
+        if (readBack || explanation) return readDecision();
         return this.#answer(callerText, 'Briefly acknowledge the agreed time.', true);
       }
-      return this.#say('morgan', script.readback(this.#decision), { coachAfter: true });
+      return readDecision();
     }
     if (choice.kind === 'withdraw') {
       // Rejecting a different time does not withdraw an existing agreement.
-      if (choice.times.length && proposal && !choice.times.includes(proposal.time)) {
-        if (this.#decision) return this.#say('morgan', script.readback(this.#decision), { coachAfter: true });
+      if (choice.times.length && proposal && !choice.times.some(time => script.resolveTimeReference(time, proposal.time))) {
+        if (this.#decision) return readDecision();
       } else if (this.#decision?.outcome !== 'deferred') {
         this.#reopen(seq);
       }
-      return this.#clarify();
+      return readBack ? readDecision() : this.#clarify(prefix);
     }
     if (choice.kind === 'uncertain') {
       if (choice.revised && this.#decision) this.#reopen(seq);
-      return this.#clarify();
+      return readBack ? readDecision() : this.#clarify(prefix);
     }
+    if (readBack) return readDecision();
+    if (explanation) return this.#say('morgan', explanation);
     if (this.#phase === 'reflection' && !/^(?:who|what|when|can|could|why|do|how|is)\b/.test(s)) {
       return this.#say('coach', 'Would you like to keep this ending, or try again?');
     }

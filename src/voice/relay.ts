@@ -62,6 +62,7 @@ export class RelaySession {
     };
     this.#scene = new Rehearsal(run, {
       speak: speech => this.#start(speech), cancel: () => this.#cancel(), end,
+      alreadySent: text => this.#history.some(reply => reply.sent.includes(text)),
       queueCoach: options.queueCoach ?? setImmediate,
       startRecapDeadline: () => { this.#deadline = setTimeout(() => end({ reason: 'recap_timeout' }), 30_000).unref(); },
     }, options.recap);

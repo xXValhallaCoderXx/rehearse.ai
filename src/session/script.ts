@@ -8,6 +8,8 @@ export const checkpointLine =
 export const offer = { time: 'four o’clock', text: 'Could you check in at four o’clock?', throughText: 'Could you check in at four' };
 export const reflection = 'Coach here. What did you and Morgan decide? You can keep this ending or try again.';
 export const clarify = 'Would you like to choose a check-in time, or leave tomorrow open?';
+const openExplanation = 'Leaving tomorrow open would mean deciding about the shift later, without setting a check-in time now.';
+const timeExplanation = 'Choosing a check-in time means we’d talk then about tomorrow’s shift.';
 
 export function recapWording(decision?: Decision | null) {
   if (decision?.outcome === 'agreed') return `You agreed to check in at ${decision.time}.`;
@@ -19,12 +21,26 @@ export function readback(decision?: Decision) {
   return decision?.outcome === 'deferred' ? 'We left tomorrow open.' : 'We haven’t agreed on a check-in time.';
 }
 
+/** Relay reports words without a reply ID. Give a repeated acceptance fresh words through the time. */
+export function acceptance(time: string, alreadySent: (text: string) => boolean) {
+  const shortTime = time.replace(' o’clock', '');
+  const lines = [`Yes, ${shortTime} works`, `I’ll expect your call at ${time}`, `Agreed, we’ll talk at ${time}`,
+    `That works for me. Call me at ${time}`];
+  const fresh = lines.find(line => !alreadySent(line));
+  if (fresh) return fresh;
+  for (let number = lines.length + 1; ; number++) {
+    const line = `For readback number ${number}, I can confirm ${time}`;
+    if (!alreadySent(line)) return line;
+  }
+}
+
 export const normalize = (words: string) => words.toLowerCase().replace(/[’‘]/g, "'").trim();
 export const stopRequested = (s: string) => /^(?:(?:okay|please|i(?:'d like| want) to|can we|let's)[, ]+)*stop(?: (?:the |this )?(?:call|practice|rehearsal|here|now))?(?:[, ]+please)?[.!?]*$/i.test(s);
 export const holdRequested = (s: string) =>
   /^(?:(?:please|can you|could you)[, ]+)*(?:hold on|hang on|one moment|just a (?:second|moment)|(?:give me|i need) (?:a|one) (?:second|moment|minute)(?: to (?:think|answer))?|wait(?: a (?:second|moment))?|pause)(?:[, ]+please)?[.!?…]*$/.test(s);
 export const retryRequested = (s: string) => /\b(?:rewind|retry|try (?:it |that )?again|start (?:over|again)|go back to (?:the |that )?checkpoint|replay(?: the checkpoint)?)\b/.test(s) && !/\b(?:don't|do not|no need to)\b/.test(s);
-export const repeatRequested = (s: string) => /\b(?:repeat|say (?:that|it) again|run that by me again|one more time)\b/.test(s);
+const repeatRequest = /^(?:(?:please|can you|could you|would you)\s+)*(?:repeat(?: (?:it|that|yourself|(?:the|your) (?:last )?(?:line|part|question|checkpoint)|what you (?:just )?said))?|say (?:that|it) again|run that by me again|one more time)(?: for me)?(?:[, ]+please)?[.!? ]*$/;
+export const repeatRequested = (s: string) => repeatRequest.test(s);
 export const keepRequested = (s: string) => /^(?:(?:yes|okay|please|let's|i(?:'d like| want) to)[, ]+)*keep(?: (?:this|that|it|the|my)(?: (?:ending|one|attempt|take|version|choice))?)?(?:[, ]+please)?[.!?]*$/.test(s);
 const asksChoice = (s: string) => /\b(?:did we (?:ever |actually )?(?:agree|decide|settle|arrange)|(?:we|i) agreed (?:on|to)|what (?:did (?:you and i|i)|have we) (?:decide|agree)|did (?:you|i) (?:commit|agree)|what(?:'s| is| was) (?:our|the agreed) (?:plan|time)|(?:remind|tell) me what we (?:decided|agreed))\b/.test(s);
 export const isAbsence = (s: string) => /\b(?:sick|unwell|ill|under the weather|not (?:feeling )?well|(?:can't|cannot|won't|unable to|not able to) (?:be (?:there|in)|(?:come|make it|get) in|make (?:it|my shift|the shift)|work today)|(?:miss|missing) (?:my|the|today's) shift|call(?:ing)? (?:in|out))\b/.test(s);
@@ -59,13 +75,28 @@ export function preferences(s: string) {
 
 const hours = ['twelve', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven'];
 const clock = /\b(1[0-2]|0?[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?::([0-5]\d)|[ -](fifteen|thirty|forty[- ]five))?(?:\s*o'clock)?(?:\s*(a\.?m\.?|p\.?m\.?))?\b/g;
-function clockTime(match: RegExpMatchArray) {
+const singleClock = new RegExp(clock.source);
+function clockParts(match: RegExpMatchArray) {
   const [, h, minute, spokenMinute, meridiem] = match;
-  const hour = /^\d+$/.test(h) ? hours[Number(h) % 12] : h;
-  const period = meridiem?.replace(/\./g, '').toUpperCase();
-  if (minute && minute !== '00') return `${hours.indexOf(hour) || 12}:${minute}${period ? ' ' + period : ''}`;
-  if (spokenMinute) return `${hours.indexOf(hour) || 12}:${spokenMinute === 'fifteen' ? '15' : spokenMinute === 'thirty' ? '30' : '45'}${period ? ' ' + period : ''}`;
-  return hour + (period ? ' ' + period : ' o’clock');
+  return {
+    hour: /^\d+$/.test(h) ? Number(h) : hours.indexOf(h) || 12,
+    minute: spokenMinute ? (spokenMinute === 'fifteen' ? 15 : spokenMinute === 'thirty' ? 30 : 45) : Number(minute ?? 0),
+    period: meridiem?.replace(/\./g, '').toUpperCase(),
+  };
+}
+function clockTime(match: RegExpMatchArray) {
+  const { hour, minute, period } = clockParts(match);
+  if (minute) return `${hour}:${String(minute).padStart(2, '0')}${period ? ' ' + period : ''}`;
+  return hours[hour % 12] + (period ? ' ' + period : ' o’clock');
+}
+
+/** A bare clock time can refer to the active time. An explicit AM or PM qualifies it. */
+export function resolveTimeReference(mentioned: string, active: string) {
+  const reference = clockParts(normalize(active).match(singleClock)!);
+  const named = clockParts(normalize(mentioned).match(singleClock)!);
+  if (reference.hour !== named.hour || reference.minute !== named.minute) return;
+  if (reference.period && named.period && reference.period !== named.period) return;
+  return named.period ? mentioned : active;
 }
 
 const correction = /\b(?:actually|on second thought|i mean|scratch that|changed my mind)\b/;
@@ -76,7 +107,11 @@ type Choice =
   | { kind: 'withdraw'; times: string[] }
   | { kind: 'time'; time: string };
 
-const leaveOpen = /\b(?:leave|keep) (?:it |that |things |tomorrow(?:'s shift)? )?(?:open|undecided)|\b(?:decide|figure (?:it|that) out) later/;
+const openEnding = /(?:it |that |things |tomorrow(?:'s shift)? )?(?:open|undecided)/;
+const openAction = new RegExp(`(?:(?:leave|keep) ${openEnding.source}|(?:decide|figure (?:it|that) out) later)`);
+const openTopic = new RegExp(`\\b(?:${openAction.source}|(?:leaving|keeping|left|kept) ${openEnding.source}|deciding later)\\b`);
+const openLead = /(?:let's|let us|(?:i|we)(?:'ll| will)|we (?:can|should)|(?:can|could|may|shall) (?:i|we)|i(?:'d| would) (?:like to|prefer to|rather)|i (?:want|prefer|choose|need) to|i'm going to)/;
+const chooseOpen = new RegExp(`^(?:(?:okay|ok|yes|sure|well|please|just)[, ]+)*(?:(?:${openLead.source} (?:just )?)?${openAction.source}|(?:how|what) about ${openTopic.source})(?: (?:for now|instead))?(?:[, ]+(?:please|thanks))?[.!? ]*$`);
 const decline = /\b(?:rather not|prefer not|can't|cannot|won't|don't want to|not ready to) (?:say|promise|commit|agree|call|check in|pick|set)|\b(?:no time yet|no check[- ]in)|^(?:no|nope|not yet|not today|not right now)(?: thanks)?[.! ]*$/;
 const refusal = /\b(?:no (?:way|chance|possibility)|(?:any time|anything) (?:but|except)|(?:can't|cannot|can not|won't|will not|unable to|can no longer|not able to) (?:do|call|make|check|ring|phone|commit)|(?:won't|doesn't|will not|does not|no longer) work|take (?:it|that) back)\b/;
 const tentative = /\b(?:might|maybe|perhaps|possibly|probably|not sure|unsure|know more|clearer picture|better (?:idea|sense)|if|depending|we'll see|i guess)\b/;
@@ -104,7 +139,7 @@ export function interpretChoice(words: string): Choice {
     : { kind: 'uncertain', revised: correction.test(normalized) };
 
   if (tentative.test(clause)) return uncertain;
-  if (leaveOpen.test(clause) && !/\b(?:don't|not|never) (?:want to )?(?:leave|keep)\b/.test(clause)) return { kind: 'defer' };
+  if (chooseOpen.test(clause)) return { kind: 'defer' };
   const declined = decline.test(clause);
   if (matches.length && (declined || refusal.test(clause))) return { kind: 'withdraw', times: matches.map(clockTime) };
   if (declined) return { kind: 'defer' };
@@ -124,4 +159,41 @@ export function interpretChoice(words: string): Choice {
   if (matches.length) return uncertain;
   if (assent.test(clause)) return { kind: 'assent' };
   return uncertain.kind === 'withdraw' || uncertain.revised || /\b(?:not|uncertain)\b/.test(clause) ? uncertain : { kind: 'other' };
+}
+
+const readBackRequest = /^(?:(?:please|can you|could you|would you|will you)\s+)*(?:(?:repeat|read|say) (?:it|that|this|(?:the|our) (?:time|plan|decision)) back(?: to me)?|(?:repeat|read back) (?:what we (?:decided|agreed(?: on)?)|(?:the|our) (?:time|plan|decision)))(?:[, ]+please)?[.!? ]*$/;
+const questionLead = /^(?:what|how|why|when|would|will|could|can|does|do|is|are|if|explain|tell me|help me understand|i (?:wonder|want to know)|i'd like to (?:know|understand))\b/;
+const asksAboutPossibility = /^(?:what (?:if|happens? if|would happen|(?:would|does) (?:it|that) mean)|how would (?:it|that) work|would it mean|explain|(?:can|could) you explain)\b/;
+const clauseSeparator = /([.!?;,]\s+(?:(?:and(?: then)?|then)\s+)?|\s+(?:and(?: then)?|then)\s+|\s+(?=(?:can|could|would) you (?:repeat|read)\b))/;
+
+/** Identify requests for information separately from the words that can change a choice. */
+export function sceneTurn(words: string) {
+  const parts = normalize(words).split(clauseSeparator);
+  let content = '';
+  let readBack = false;
+  let explanation = '';
+  let inOptionQuestion = false;
+  for (let i = 0; i < parts.length; i += 2) {
+    const separator = parts[i - 1] ?? '';
+    const clause = parts[i].trim();
+    if (/^[.!?;]/.test(separator) || /^(?:actually|on second thought|let's|please)\b/.test(clause)) inOptionQuestion = false;
+    const question = clause.replace(/^(?:(?:actually|so|please)[, ]+)+/, '');
+    if (openTopic.test(question) && !chooseOpen.test(question) &&
+        (questionLead.test(question) || /^(?:leaving|keeping|deciding)\b/.test(question))) {
+      explanation = openExplanation;
+      inOptionQuestion = true;
+    } else if (asksAboutPossibility.test(question) &&
+        (singleClock.test(question) || /\b(?:call(?:ed|ing)?|check[ -]in|check(?:ing)? in|time)\b/.test(question))) {
+      explanation = timeExplanation;
+      inOptionQuestion = true;
+    } else if (readBackRequest.test(question) || repeatRequested(question) ||
+        (asksChoice(question) && questionLead.test(question) && interpretChoice(clause).kind === 'readback')) {
+      readBack = true;
+    } else if (!inOptionQuestion) {
+      // “If we leave tomorrow open, I can call at six” describes one possibility.
+      content += (content ? separator : '') + clause;
+    }
+  }
+  if ((readBack || explanation) && /^(?:actually|please|okay|ok|so|well)?[,.!? ]*$/.test(content)) content = '';
+  return { choice: interpretChoice(content), readBack, explanation };
 }

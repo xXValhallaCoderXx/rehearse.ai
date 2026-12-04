@@ -556,3 +556,155 @@ test('asking to change an agreed four prompts for a replacement and accepts a na
   await p.speak('Keep.', 'You agreed to check in at six o’clock.');
   assert.equal(p.kept[0].proposal?.by, 'caller');
 });
+
+async function callerAgreement(p: Awaited<ReturnType<typeof practice>>, time: string) {
+  const start = p.events.length;
+  const acceptance = await p.response('I can call at ' + time + '.');
+  p.played(acceptance);
+  await until(() => p.events.slice(start).some(e => e.type === 'decision.recorded' && e.outcome === 'agreed'));
+  return acceptance;
+}
+
+test('a withdrawal naming only the hour resolves against the active four PM', async t => {
+  const p = await atCheckpoint(t, undefined, { queueCoach: () => {} });
+  await callerAgreement(p, 'four PM');
+  const spoken = [await p.response('I cannot do four.'), await p.response('What did we decide?'), await p.response('Keep.')];
+  assert.deepEqual(spoken, [clarify, unconfirmed, unconfirmedRecap]);
+  assert.equal(p.kept[0].decision, null);
+  assert.equal(p.kept[0].proposal, null);
+});
+
+test('a correction and a request to repeat it back use the decision from the same turn', async t => {
+  const p = await atCheckpoint(t, undefined, { queueCoach: () => {} });
+  await callerAgreement(p, 'five');
+  const words = 'Actually, leave tomorrow open. Can you repeat that back to me?';
+  const answer = await p.response(words);
+  const recap = await p.response('Keep.');
+  assert.deepEqual({ answer, recap }, { answer: 'We left tomorrow open.', recap: 'Tomorrow is open.' });
+  const kept = p.kept[0];
+  assert.ok(kept.decision?.outcome === 'deferred');
+  assert.ok(kept.evidence.some(e => e.seq === kept.decision!.utteranceSeq && e.type === 'caller.utterance' && e.text === words));
+  assert.ok(p.events.findIndex(e => e.type === 'decision.recorded' && e.outcome === 'deferred') <
+    p.events.findIndex(e => e.type === 'speech.send' && e.text === answer));
+});
+
+test('asking what an option means explains it while keeping the agreed five', async t => {
+  const p = await atCheckpoint(t, undefined, { queueCoach: () => {} });
+  await callerAgreement(p, 'five');
+  const original = p.events.find(e => e.type === 'decision.recorded');
+  const answer = await p.response('What would it mean to leave tomorrow open?');
+  const readback = await p.response('What did we decide?');
+  const recap = await p.response('Keep.');
+  assert.deepEqual([readback, recap], ['We agreed to check in at five o’clock.', 'You agreed to check in at five o’clock.']);
+  assert.match(answer, /(?:decid\w*|check.in|pick|set|commit).*?(?:later|time)|(?:would|could).*?(?:shift|time)/i);
+  assert.equal(p.kept[0].decision?.seq, original?.seq);
+  assert.equal(p.events.filter(e => e.type === 'decision.recorded').length, 1);
+});
+
+test('reproposing five after rewind needs playback attributable to the second attempt', async t => {
+  const p = await atCheckpoint(t, undefined, { queueCoach: () => {} });
+  const original = await callerAgreement(p, 'five');
+  await p.speak('Rewind.', checkpointLine);
+  const again = await p.response('I can call at five.');
+  const before = p.events.length;
+  p.played(original);
+  await until(() => p.events.slice(before).some(e => e.type === 'playback.reported'));
+  p.played('five');
+  await until(() => p.events.some(e => e.type === 'playback.reported' && e.playedText === 'five' &&
+    e.attemptId === null && e.replyId === null));
+  assert.ok(!p.events.some(e => e.type === 'decision.recorded' && e.attemptId === 'A2'));
+  p.played(again);
+  const readback = await p.response('What did we decide?');
+  const recap = await p.response('Keep.');
+  assert.deepEqual([readback, recap], ['We agreed to check in at five o’clock.', 'You agreed to check in at five o’clock.']);
+  assert.notEqual(again, original);
+  const { attemptId, decision, proposal, evidence } = p.kept[0];
+  assert.equal(attemptId, 'A2');
+  assert.ok(decision?.outcome === 'agreed' && decision.proposalSeq === proposal?.seq);
+  assert.ok(evidence.some(e => e.type === 'playback.reported' && e.attemptId === 'A2' && e.seq === decision.playbackSeq && e.playedText === again));
+  p.played(recap);
+  await until(() => p.events.some(e => e.type === 'session.ended' && e.reason === 'completed'));
+});
+
+test('explicit periods and minutes distinguish times, and a bare mention preserves the agreed period', async t => {
+  const p = await atCheckpoint(t, undefined, { queueCoach: () => {} });
+  await callerAgreement(p, '4:30 PM');
+  const readback = 'We agreed to check in at 4:30 PM.';
+  for (const words of ['I cannot do 4:30 AM.', 'I can’t do 4:15 PM.', 'I can call at four thirty.']) {
+    await p.speak(words, readback);
+  }
+  assert.equal(p.events.filter(e => e.type === 'decision.recorded').length, 1);
+  assert.equal(p.events.filter(e => e.type === 'time.proposed').length, 1);
+  await p.speak('I cannot do four thirty. Can you read that back?', unconfirmed);
+  await p.speak('Keep.', unconfirmedRecap);
+  assert.equal(p.kept[0].decision, null);
+});
+
+test('an ambiguous period asks for clarification before the caller can keep the time', async t => {
+  const p = await atCheckpoint(t, undefined, { queueCoach: () => {} });
+  await callerAgreement(p, 'four');
+  await p.speak('I cannot do four AM.', clarify);
+  await p.speak('What did we decide?', unconfirmed);
+  await p.speak('Keep.', unconfirmedRecap);
+  assert.equal(p.kept[0].decision, null);
+});
+
+test('a readback can precede the choice and include a pace request in the same utterance', async t => {
+  const p = await atCheckpoint(t, undefined, { queueCoach: () => {} });
+  await callerAgreement(p, 'five');
+  const words = 'Can you read that back to me? Please speak slower and leave tomorrow open.';
+  await p.speak(words, 'We left tomorrow open.');
+  await p.speak('Keep.', 'Tomorrow is open.');
+  const { decision, evidence } = p.kept[0];
+  assert.ok(decision?.outcome === 'deferred');
+  assert.ok(evidence.some(e => e.type === 'preferences.changed' && e.utteranceSeq === decision.utteranceSeq && e.preferences.pace === 'slow'));
+  assert.ok(p.events.some(e => e.type === 'speech.send' && e.text === 'We left tomorrow open.' && e.pace === 'slow'));
+});
+
+test('exploring an option and requesting the current plan only changes it on an explicit choice', async t => {
+  const p = await atCheckpoint(t, undefined, { queueCoach: () => {} });
+  await callerAgreement(p, 'five PM');
+  const answer = await p.response('What if we leave tomorrow open, and what did we decide?');
+  assert.match(answer, /deciding about the shift later/);
+  assert.match(answer, /We agreed to check in at five PM\./);
+  const conditional = await p.response('If we leave tomorrow open, I can call at six.');
+  assert.match(conditional, /deciding about the shift later/);
+  assert.equal(p.events.filter(e => e.type === 'time.proposed').length, 1);
+  const timeOption = await p.response('Actually, what would it mean to call at six instead?');
+  assert.match(timeOption, /choosing a check-in time/i);
+  await p.speak('What did we decide?', 'We agreed to check in at five PM.');
+  assert.ok(!p.events.some(e => e.type === 'choice.reopened'));
+  await p.speak('Can we leave tomorrow open?', 'We can leave it there.');
+  await p.speak('I can call at five.', 'Yes, five works.');
+  p.played('Yes, five works.');
+  await p.speak('Keep.', 'You agreed to check in at five o’clock.');
+  assert.ok(p.kept[0].decision?.outcome === 'agreed' && p.kept[0].decision.time === 'five o’clock');
+});
+
+test('an incomplete second acceptance and stale full playback cannot settle a kept replay', async t => {
+  const p = await atCheckpoint(t, undefined, { queueCoach: () => {} });
+  const original = await callerAgreement(p, 'five');
+  await p.speak('Rewind.', checkpointLine);
+  const acceptance = await p.response('I can call at five.');
+  const beforeTime = acceptance.slice(0, acceptance.indexOf('five'));
+  assert.ok(beforeTime.trim());
+  p.played(beforeTime);
+  p.played(original);
+  await p.speak('Keep.', unconfirmedRecap);
+  assert.equal(p.kept[0].attemptId, 'A2');
+  assert.equal(p.kept[0].decision, null);
+});
+
+test('each repeated acceptance can be attributed even across several rewinds', async t => {
+  const p = await atCheckpoint(t, undefined, { queueCoach: () => {} });
+  const acknowledgments = new Set<string>();
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    if (attempt > 1) await p.speak('Rewind.', checkpointLine);
+    const played = await callerAgreement(p, 'five');
+    assert.ok(!acknowledgments.has(played));
+    acknowledgments.add(played);
+  }
+  await p.speak('Keep.', 'You agreed to check in at five o’clock.');
+  assert.equal(p.kept[0].attemptId, 'A6');
+  assert.ok(p.kept[0].evidence.every(e => e.attemptId === 'A6'));
+});
