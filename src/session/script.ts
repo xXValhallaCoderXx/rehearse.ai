@@ -35,11 +35,12 @@ export function acceptance(time: string, alreadySent: (text: string) => boolean)
 }
 
 export const normalize = (words: string) => words.toLowerCase().replace(/[’‘]/g, "'").trim();
-const sessionTarget = /(?:(?:the |this |our |my )?(?:(?:practice|rehearsal|phone) )?(?:call|practice|rehearsal|session|exercise|conversation|role[- ]?play)|this|it)/;
-const requestTo = /^(?:(?:please|just|coach|morgan|i think|(?:can|could|may) (?:we|i|you)|would you|shall we|let's|let us|i (?:want|need|have) to|i(?:'ve| have) got to|i(?:'d| would) (?:like|prefer) to|i(?:'d| would) rather|i(?:'m| am) (?:ready|going) to)\s+)*/;
-const exitAction = new RegExp(`^(?:(?:stop|quit|finish|exit|end)(?: (?:${sessionTarget.source}|practicing|rehearsing|doing this))?|(?:leave|cancel|close) ${sessionTarget.source}|hang up(?: (?:on )?(?:the phone|${sessionTarget.source}))?|wrap (?:this up|it up|up)|call it (?:a day|quits))$`);
+const sessionNoun = /(?:the |this |our |my )?(?:(?:practice|rehearsal|phone) )?(?:call|practice|rehearsal|session|exercise|conversation|role[- ]?play)/;
+const sessionTarget = new RegExp(`(?:${sessionNoun.source}|this|it)`);
+const requestTo = /^(?:(?:please|just|coach|morgan|i think|(?:can|could|may) (?:we|i|you)|would you|shall we|let's|let us|i (?:wanna|(?:want|need|have) to)|i(?:'ve| have) got to|i(?:'d| would) (?:like|prefer) to|i(?:'d| would) rather|i(?:'m| am) (?:ready|going) to)\s+)*/;
+const exitAction = new RegExp(`^(?:(?:stop|quit|finish|exit|end)(?: (?:${sessionTarget.source}|practicing|rehearsing|doing this))?|leave ${sessionNoun.source}|(?:cancel|close) ${sessionTarget.source}|hang up(?: (?:on )?(?:the phone|${sessionTarget.source}))?|wrap (?:this up|it up|up)|call it (?:a day|quits))$`);
 const declineToContinue = new RegExp(`^i(?:(?: don't| do not| no longer) (?:want|wish) to|(?:'d| would) (?:rather not|prefer not to)| can't| cannot) (?:(?:continue|keep going|go on|carry on|keep (?:practicing|doing this)|practice)(?: (?:with )?${sessionTarget.source})?(?: (?:any ?more|any longer))?|do this (?:any ?more|any longer))$`);
-const finished = new RegExp(`^(?:(?:i'm|i am|we're|we are) (?:all )?(?:done|finished)(?: (?:with )?${sessionTarget.source})?|(?:(?:that's|that is) enough|(?:i've|i have) had enough)(?: (?:of )?${sessionTarget.source})?|(?:i'm|i am) hanging up|goodbye|bye)$`);
+const finished = new RegExp(`^(?:(?:i'm|i am|we're|we are) (?:all )?(?:done|finished)(?: (?:with )?${sessionTarget.source})?|(?:(?:that's|that is) enough|(?:i've|i have) had enough)(?: (?:of )?${sessionTarget.source})?|i (?:need|have) to go|(?:i'm|i am) hanging up|no more|goodbye|bye)$`);
 const pauseAfterStop = /\bstop\s*[,—–-]?\s*(?:just )?(?:(?:(?:for|give me|i need) )?(?:a|one) (?:moment|sec(?:ond)?|minute)\b|(?:and |so )?(?:let me|i (?:can|need to)) (?:think|catch my breath)\b)/;
 
 function exitIntent(words: string) {
@@ -66,21 +67,34 @@ function exitIntent(words: string) {
   return stop;
 }
 
-export function stopRequested(words: string, fragment = '') {
+export function stopRequested(words: string, fragment = '', choosingEnding = false) {
+  // In reflection “I’m done, keep it” chooses the recap. Explicit “stop” is never a keep preamble.
+  if (choosingEnding && keepRequested(normalize(words))) return false;
   // An earlier final can supply the negation (“please don’t … stop”) or the request
   // (“I don’t want to … continue”). An unrelated fragment still allows an independent exit.
   return ((fragment ? exitIntent(fragment + ' ' + words) : undefined) ?? exitIntent(words)) === true;
 }
-export const holdRequested = (s: string) =>
-  temporaryStop.test(s) ||
-  /^(?:(?:please|can you|could you)[, ]+)*(?:(?:hold|hang) on(?: (?:a|one) (?:sec(?:ond)?|moment))?|one moment|just a (?:sec(?:ond)?|moment)|(?:give me|i need) (?:a|one) (?:sec(?:ond)?|moment|minute)(?: to (?:think|answer))?|let me think(?: (?:for )?a (?:second|moment|minute))?|wait(?: a (?:second|moment))?|pause)(?:[, ]+please)?[.!?…]*$/.test(s);
+
+/** A pending “please don’t” still qualifies the next control, even across two Relay finals. */
+export function joinControlFragment(words: string, fragment: string) {
+  const prefix = normalize(fragment);
+  return /\b(?:don't|do not|never|can't|cannot|(?:don't|do not) (?:want|need) to)$/.test(prefix)
+    ? prefix + ' ' + words : words;
+}
+
+const moment = /(?:a|one) (?:sec(?:ond)?|moment|minute)/;
+const hold = new RegExp(`^(?:(?:please|sorry|okay|um+|uh+|hm+|i heard you|(?:can|could) you)[, ]+)*(?:(?:hold|hang) on(?: ${moment.source})?|(?:just )?${moment.source}|(?:give me|i need|(?:can|could|may) i have) ${moment.source}(?: to (?:think|answer))?|let me think(?: about (?:it|that)| it over| (?:for )?${moment.source})?|wait(?: ${moment.source})?|bear with me|pause)(?:[, ]+please)?[.!?… ]*$`);
 const temporaryStop = new RegExp(`^(?:(?:please|can you|could you)[, ]+)*${pauseAfterStop.source}(?: (?:to think|so i can think))?(?:[, ]+please)?[.!?…]*$`);
-const retryRequest = /^(?:(?:please|let me|let's|(?:can|could|may) (?:we|i|you)|i(?:'d like| want) to|okay|actually|sorry)[, ]+)*(?:rewind|retry|try (?:it |that )?again|start (?:over|again)|go back to (?:the |that )?checkpoint|replay(?: the checkpoint)?)(?: (?:from (?:the|that) checkpoint|please|now))?[.!? ]*$/;
-export function retryRequested(s: string) {
+export const holdRequested = (s: string) => hold.test(s) || temporaryStop.test(s);
+const retryLead = /(?:(?:please|let me|let's|(?:can|could|may) (?:we|i|you)|i(?:'d like| want) to|okay|actually|sorry)[, ]+)*/;
+const retryRequest = new RegExp(`^${retryLead.source}(?:rewind|retry|try (?:it |that )?again|redo (?:it|that|this)|do (?:it|that|this) again|(?:a )?do[- ]over|start (?:over|again)|go back to (?:the |that )?checkpoint|replay(?: the checkpoint)?|i(?:'d| would) like another (?:go|try))(?:[, ]+(?:from (?:the|that) checkpoint|please|now))?[.!? ]*$`);
+const retryAtReflection = new RegExp(`^${retryLead.source}(?:again|go back(?: to (?:the|that|your) question)?)(?:[, ]+please)?[.!? ]*$`);
+export function retryRequested(s: string, choosingEnding = false) {
+  if (choosingEnding && retryAtReflection.test(s)) return true;
   return s.split(/[.!?;]/).some(sentence =>
     !/^\s*(?:if|when|suppose)\b/.test(sentence) && retryRequest.test(sentence.trim()));
 }
-const repeatRequest = /^(?:(?:sorry|please|can you|could you|would you)[, ]+)*(?:repeat(?: (?:it|that|yourself|(?:the|your) (?:last )?(?:line|part|question|checkpoint)|what you (?:just )?said))?|say (?:that|it) again|run that by me again|one more time)(?: for me)?(?:[, ]+please)?[.!? ]*$/;
+const repeatRequest = /^(?:(?:sorry|please|can you|could you|would you)[, ]+)*(?:repeat(?: (?:it|that|yourself|(?:the|your) (?:last )?(?:line|part|question|checkpoint)|what you (?:just )?said))?|say (?:(?:that|it) )?again|run that by me again|one more time|again|pardon(?: me)?|come again|what (?:did you (?:just )?say|was that)|i (?:didn't|did not|couldn't|could not) (?:catch|hear) (?:that|you|the question))(?: for me)?(?:[, ]+please)?[.!? ]*$/;
 export const repeatRequested = (s: string) => repeatRequest.test(s);
 /** An explicit return to the question can follow an unrelated story in the same transcript. */
 export function repeatQuestionRequested(s: string) {
@@ -89,9 +103,21 @@ export function repeatQuestionRequested(s: string) {
   return !!match && !/\b(?:don't|do not|no need to|not asking (?:you )?to)\s*$/.test(s.slice(0, match.index));
 }
 export const helpRequested = (s: string) => /^(?:(?:okay|sorry|please|coach)[, ]+)*(?:(?:an? |another )?example|help(?: me)?(?: (?:with this|answer|out))?|(?:can|could|would) (?:i (?:get|have)|you (?:give|show) me) (?:an? |another )?example(?: (?:of|for) (?:an answer|what to say))?|(?:give|show) me (?:an? |another )?example|(?:can|could) you help(?: me)?(?: (?:with this|answer))?|what (?:can|should|could|do) i say(?: (?:here|next|to that))?|(?:i (?:don't|do not) know|i'm not sure) (?:how to answer|what to say)|i(?:'m| am) (?:lost|stuck))(?:[, ]+please)?[.!? ]*$/.test(s);
-export const keepRequested = (s: string) => /^(?:(?:yes|okay|please|let's|i(?:'d like| want) to)[, ]+)*keep(?: (?:this|that|it|the|my)(?: (?:ending|one|attempt|take|version|choice))?)?(?:[, ]+please)?[.!?]*$/.test(s);
+const keepRequest = /^(?:(?:yes|okay|ok|please|and|then|let's|(?:can|could) (?:we|i|you)|i(?:'ll| will)|i(?:'d like| want) to|that's fine|i(?:'m| am) (?:done|finished))[,;.!? ]+)*(?:keep(?: (?:this|that|it|the|my)(?: (?:ending|one|attempt|take|version|choice))?)?|save (?:this|that|it|the|my)(?: (?:ending|one|attempt|take|version|choice))?)(?:[, ]+please)?[.!? ]*$/;
+export const keepRequested = (s: string) => keepRequest.test(s);
 const asksChoice = (s: string) => /\b(?:did we (?:ever |actually )?(?:agree|decide|settle|arrange)|(?:we|i) agreed (?:on|to)|what (?:did (?:you and i|i)|have we) (?:decide|agree)|did (?:you|i) (?:commit|agree)|what(?:'s| is| was) (?:our|the agreed) (?:plan|time)|(?:remind|tell) me what we (?:decided|agreed))\b/.test(s);
-export const isAbsence = (s: string) => /\b(?:sick|unwell|ill|under the weather|not (?:feeling )?well|(?:i(?:'ve| have)(?: got)?|i caught|i came down with) (?:a |the )?(?:flu|fever|stomach bug|migraine)|(?:can't|cannot|won't(?: be able to)?|unable to|not able to) (?:be (?:there|in)|(?:come|make it|get) in|make (?:it|my shift|the shift)|work today)|(?:miss|missing) (?:my|the|today's) shift|call(?:ing)? (?:in|out))\b/.test(s);
+export function isAbsence(s: string) {
+  const words = normalize(s).replace(/^(?:(?:hi|hello|hey|sorry|morgan)[, ]+)+/, '');
+  if (/^(?:if|what if|for example|suppose|let's say|should i say|how (?:do|should) i say|do you think)\b/.test(words)) return false;
+  const ill = /^(?:i(?:'m| am| feel| have been|'ve been) (?:(?:really|too|very|feeling|still) )?(?:sick(?! (?:and tired )?of\b)|unwell|ill|under the weather|not (?:feeling )?well|running a (?:fever|temperature))|i(?:'ve got| have(?: got)?| caught| came down with| woke up with) (?:a |the )?(?:(?:bad|high) )?(?:cold|flu|fever|stomach bug|migraine|food poisoning))\b/;
+  const missingWork = /^(?:i (?:can't|cannot|won't(?: be able to)?|will not(?: be able to)?)|i(?:'m| am) (?:unable to|not (?:able|going) to)) (?:come in|make (?:it(?: in| to work)?|my shift|the shift)|get in|be (?:there|in)|work)(?: (?:today|this (?:morning|evening)))?(?:$| as\b)/;
+  const sickDay = /^(?:i(?:'m| am) calling (?:in sick|out (?:sick|today))|i (?:need|have) to (?:call (?:in sick|out (?:sick|today))|miss (?:my|the|today's) shift)|i need (?:a|another) sick day)\b/;
+  return words.split(/(?:[,.;!?]+|\b(?:and(?= i\b)|but|because)\b)/).some(part => {
+    const statement = part.trim().replace(/^(?:(?:today|right now|unfortunately|i think|i'm afraid|i(?:'m| am) calling to (?:let you know|tell you)(?: that)?) )+/, '');
+    return ill.test(statement) || missingWork.test(statement) || sickDay.test(statement) ||
+      /^(?:sick|unwell|ill|not (?:feeling )?well)(?: today)?$/.test(statement);
+  });
+}
 export const startsScene = (s: string) => /\b(?:start|begin|ready|let's (?:go|do (?:it|this))|talk to morgan|straight (?:in|away))\b/.test(s);
 export const wantsExample = (s: string) => /\b(?:example|show me how|demonstrat\w*|sample)\b/.test(s);
 export function unfinished(s: string) {
@@ -134,17 +160,21 @@ export function preferences(s: string) {
 }
 
 const hours = ['twelve', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven'];
-const clock = /\b(1[0-2]|0?[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?::([0-5]\d)|[ -](fifteen|thirty|forty[- ]five))?(?:\s*o'clock)?(?:\s*(a\.?m\.?|p\.?m\.?))?\b/g;
+const spokenMinutes: Record<string, number> = { half: 30, quarter: 15, fifteen: 15, thirty: 30, 'forty-five': 45, 'forty five': 45 };
+const clock = /\b(?:(noon|midnight)|(?:(half|quarter) past )?(1[0-2]|0?[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?::([0-5]\d)|[ -](fifteen|thirty|forty[- ]five))?(?:\s*o'clock)?(?:\s*(a\.?m\.?|p\.?m\.?))?)\b/g;
 const singleClock = new RegExp(clock.source);
 function clockParts(match: RegExpMatchArray) {
-  const [, h, minute, spokenMinute, meridiem] = match;
+  const [, named, past, h, minute, spokenMinute, meridiem] = match;
+  if (named) return { hour: 12, minute: 0, period: named === 'noon' ? 'PM' : 'AM' };
+  const spoken = past || spokenMinute;
   return {
     hour: /^\d+$/.test(h) ? Number(h) : hours.indexOf(h) || 12,
-    minute: spokenMinute ? (spokenMinute === 'fifteen' ? 15 : spokenMinute === 'thirty' ? 30 : 45) : Number(minute ?? 0),
+    minute: spoken ? spokenMinutes[spoken] : Number(minute ?? 0),
     period: meridiem?.replace(/\./g, '').toUpperCase(),
   };
 }
 function clockTime(match: RegExpMatchArray) {
+  if (match[1]) return match[1];
   const { hour, minute, period } = clockParts(match);
   if (minute) return `${hour}:${String(minute).padStart(2, '0')}${period ? ' ' + period : ''}`;
   return hours[hour % 12] + (period ? ' ' + period : ' o’clock');
@@ -156,7 +186,7 @@ export function resolveTimeReference(mentioned: string, active: string) {
   const named = clockParts(normalize(mentioned).match(singleClock)!);
   if (reference.hour !== named.hour || reference.minute !== named.minute) return;
   if (reference.period && named.period && reference.period !== named.period) return;
-  return named.period ? mentioned : active;
+  return reference.period || !named.period ? active : mentioned;
 }
 
 const correction = /\b(?:actually|on second thought|i mean|scratch that|changed my mind)\b/;
@@ -171,7 +201,11 @@ const openEnding = /(?:it |that |things |tomorrow(?:'s shift)? )?(?:open|undecid
 const openAction = new RegExp(`(?:(?:leave|keep) ${openEnding.source}|(?:decide|figure (?:it|that) out) later)`);
 const openTopic = new RegExp(`\\b(?:${openAction.source}|(?:leaving|keeping|left|kept) ${openEnding.source}|deciding later)\\b`);
 const openLead = /(?:let's|let us|(?:i|we)(?:'ll| will)|we (?:can|should)|(?:can|could|may|shall) (?:i|we)|i(?:'d| would) (?:like to|prefer to|rather)|i (?:want|prefer|choose|need) to|i'm going to)/;
-const chooseOpen = new RegExp(`^(?:(?:okay|ok|yes|yeah|sure|well|please|just)[, ]+)*(?:(?:${openLead.source} (?:just )?)?${openAction.source}|(?:how|what) about ${openTopic.source})(?: (?:for now|instead|then|after all))?(?:[, ]+(?:please|thanks))?[.!? ]*$`);
+const chooseOpen = new RegExp(`^(?:(?:okay|ok|yes|yeah|sure|well|please|just|no time (?:yet|for now))[, ]+)*(?:(?:${openLead.source} (?:just )?)?${openAction.source}|(?:how|what) about ${openTopic.source})(?: (?:for now|instead|then|after all))?(?:[, ]+(?:please|thanks))?[.!? ]*$`);
+const noSchedule = /^(?:(?:let's|can we|could we|i(?:'d| would) (?:like|prefer) to) )(?:not (?:fix|set|pick|choose) (?:a|the) (?:check[- ]in )?time)(?: (?:right now|now|yet|today|for now))?[.!? ]*$/;
+// These phrases refer to leaving the shift undecided only while Morgan is asking about it.
+const waitAndSee = /^(?:(?:let's|let us|can we|could we|i(?:'ll| will| could)|we (?:could|can)) (?:just )?(?:wait and see|play it by ear|see how i(?: feel|'m feeling| am feeling)(?: tomorrow)?(?: and (?:get back to you|let you know))?)|(?:i (?:don't|do not) know(?: yet)?[, ]+)?(?:can|could) i let you know)(?: (?:later|for now))?[.!? ]*$/;
+const unclearAnswer = /^(?:(?:that|it) should (?:be (?:fine|okay|ok)|work(?: for me)?)|let's (?:just )?leave it(?: there)?|i(?:'ll| will) (?:let you know|get back to you|call(?: you)? back) (?:tomorrow(?: (?:morning|afternoon|evening))?|in the (?:morning|afternoon|evening)))[.!? ]*$/;
 const bareNegative = /^(?:no|nope|not yet|not today|not (?:right )?now)(?:[, ]+(?:thanks|thank you))?[.! ]*$/;
 const decline = /^(?:(?:no|sorry|please)[, ]+)*(?:i(?:'d| would)? (?:rather not|prefer not to|can't|cannot|won't|don't want to|do not want to|am not ready to) (?:call(?: you)?(?: back)?|check in|say (?:when|for sure)|(?:promise|commit|agree)(?: (?:to )?(?:a |the )?(?:check[- ]in )?time)?|(?:pick|set|choose|give you) (?:a |the )?(?:check[- ]in )?time)(?: (?:today|tomorrow|yet|now|right now|at|until later))?|no (?:time yet|check[- ]in))(?:[.! ]*$| (?=\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))/;
 const negativeLead = /^(?:(?:i|we) (?:(?:really |just )?(?:can't|cannot|can not|won't|will not|can no longer|don't want to|do not want to)|(?:am|are) (?:unable|not able) to)|(?:there(?:'s| is) )?no (?:way|chance|possibility) (?:that )?(?:i|we) (?:can|could|will|could ever)) /;
@@ -204,9 +238,10 @@ function asksTimeChange(clause: string) {
     .replace(/[.!? ]+$/, '');
   return /^(?:reschedule|(?:reschedule|change|switch|move) (?:it|that|(?:the |our )?(?:check[- ]in )?time(?: we agreed on)?)|(?:(?:pick|suggest|try|choose|call at|check in at) )?(?:a |an )?(?:different|another|other|new|alternative) (?:check[- ]in )?time)(?: instead)?$/.test(action);
 }
-const assent = /^(?:(?:yes|yeah|yep|sure|okay|ok|alright|all right|no problem|of course|definitely|certainly|sounds (?:good|great|fine)|that(?:'s| is) (?:fine|good|great)(?: (?:by|with) me)?|(?:that |it )?works(?: for me)?|agreed|absolutely|(?:i|we) (?:agree|will|can do (?:that|it))|i(?:'d| would) (?:like|love) to|(?:i'll|we'll) do (?:that|it)|will do|can do)[,.! ]*)+$/;
+const assent = /^(?:(?:yes|yeah|yep|sure|okay|ok|alright|all right|no problem|of course|definitely|certainly|sounds (?:good|great|fine)|fine (?:by|with) me|that(?:'s| is) (?:fine|good|great)(?: (?:by|with) me)?|(?:that |it )?works(?: for me)?|agreed|absolutely|(?:i|we) (?:agree|will|can do (?:that|it))|i(?:'d| would) (?:like|love) to|(?:i'll|we'll) do (?:that|it)|will do|can do)[,.! ]*)+$/;
 const acknowledgedCan = /^(?:yes|yeah|sure|ok(?:ay)?)[, ]+(?:i|we) can[.! ]*$/;
 const canCheckIn = /^(?:(?:yes|yeah|sure|ok(?:ay)?)[, ]+)?(?:i|we)(?:'ll| will| can) (?:check (?:in|back)(?: with you)?|call(?: you)?(?: back)?|ring(?: you)?)(?: (?:later(?: (?:today|on))?|today|tomorrow))?[.! ]*$/;
+const checkInThen = /^(?:(?:yes|yeah|sure|ok(?:ay)?)[, ]+)?(?:i|we)(?:'ll| will| can) (?:check (?:in|back)(?: with you)?|call(?: you)?(?: back)?|ring(?: you)?) then[.! ]*$/;
 const chooseExplained = /^(?:(?:yes|yeah|sure|ok(?:ay)?|please)[, ]+)*(?:(?:let's|let us|i(?:'ll| will)|i(?:'d| would) (?:like to|rather)) )?(?:do that|go with that(?: option)?|(?:choose|take) that option)(?: (?:instead|then|for now))?[.! ]*$/;
 
 type ExplainedOption = 'open' | 'time';
@@ -219,27 +254,34 @@ interface SceneContext {
 
 // Match the entire clause around its single clock expression. An embedded “I can call”
 // in a refusal, a quote or a hypothetical cannot authorize Morgan to accept a proposal.
-const undertaking = /^(?:(?:(?:i|we)(?:'ll| will| can| could)|(?:can|could|may|shall) (?:i|we)|let's) (?:call(?: (?:you|back))*|give you a call|check (?:back|in)(?: with you)?|ring(?: (?:you|back))*|phone(?: you)?|do|make it|update you|get (?:back|in touch)(?: with you)?)|(?:i'm|i am|we're|we are) (?:free|available))(?: (?:today|tomorrow|later))?(?: at)?$/;
+const undertaking = /^(?:(?:(?:i|we)(?:'ll| will| can| could| want to|'d rather| would rather)|(?:can|could|may|shall) (?:i|we)|let's|let me) (?:call(?: (?:you|back))*|give you a call|check (?:back|in)(?: with you)?|ring(?: (?:you|back))*|phone(?: you)?|do|make it|update you|get (?:back|in touch)(?: with you)?)|(?:i'm|i am|we're|we are) (?:free|available)|talk to you)(?: (?:today|tomorrow|later))?(?: at)?$/;
 const suggestion = /^(?:how about|what about|(?:can|could|shall) we (?:do|say|try)|let's (?:do|say|try|make it)|make it|(?:(?:can|could) we |let's )?(?:change|move|switch) (?:it|that|(?:the |our )?(?:check[- ]in )?time(?: we agreed on)?) to)$/;
 const timeWorks = /^(?:works?(?: for me)?|would work(?: for me)?|suits me|is (?:fine|good|ok(?:ay)?)(?: for me)?)$/;
+const betterTime = /^(?:is|would be) (?:better|easier|best)(?: for me)?$/;
 
 export function interpretChoice(words: string, context: SceneContext = {}): Choice {
-  const normalized = normalize(words);
+  const normalized = normalize(words).replace(/\bi'm not ready to\b/g, 'i am not ready to');
   const clauses = normalized.split(revisionBoundary);
   const clause = clauses.pop()!.trim();
   const matches = [...clause.matchAll(clock)];
-  const time = matches.length === 1 ? clockTime(matches[0]) : undefined;
+  const onlyClock = matches.length === 1 ? matches[0] : undefined;
+  // Do not interpret two minute values ("quarter past four thirty") as one time.
+  const time = onlyClock && !(onlyClock[2] && (onlyClock[4] || onlyClock[5])) ? clockTime(onlyClock) : undefined;
   // An unclear replacement does not reinstate a time the preceding clause explicitly rejected.
   const preceding = clauses.at(-1) ?? '';
-  const beforeTime = time ? clause.slice(0, matches[0].index).replace(/^(?:(?:yes|yeah|sure|okay|ok|well|please|sorry|actually|no wait|sounds good|all right)[, ]+)+/, '').trim() : '';
-  const afterTime = time ? clause.slice(matches[0].index! + matches[0][0].length).replace(/[,.!? ]+$/, '').trim() : '';
+  const beforeTime = time ? clause.slice(0, matches[0].index).replace(/^(?:(?:yes|yeah|sure|okay|ok|well|please|sorry|actually|no wait|sounds good|alright|all right)[, ]+)+/, '').trim() : '';
+  const afterTime = time ? clause.slice(matches[0].index! + matches[0][0].length).replace(/^,\s*(?=please\b)|[,.!? ]+$/g, '').trim() : '';
   const correctsTime = !!time && !afterTime && undertaking.test(beforeTime.replace(/ (?:around|about|by|after|before)$/, ''));
   const uncertain: Choice = rejectsTime(preceding, context.decisionMade) || decline.test(preceding)
     ? { kind: 'withdraw', times: [...preceding.matchAll(clock)].map(clockTime) }
     : { kind: 'uncertain', revised: correction.test(normalized) && correctsTime };
 
+  if (chooseOpen.test(clause) || noSchedule.test(clause)) return { kind: 'defer' };
+  if (context.expectsAvailability || context.expectsTime) {
+    if (waitAndSee.test(clause)) return { kind: 'defer' };
+    if (unclearAnswer.test(clause)) return { kind: 'uncertain', revised: false };
+  }
   if (tentative.test(clause)) return uncertain;
-  if (chooseOpen.test(clause)) return { kind: 'defer' };
   if (chooseExplained.test(clause)) {
     if (context.explainedOption === 'open') return { kind: 'defer' };
     if (context.explainedOption === 'time') return { kind: context.decisionMade ? 'changeTime' : 'askTime' };
@@ -257,6 +299,9 @@ export function interpretChoice(words: string, context: SceneContext = {}): Choi
     if (context.expectsTime && (bare || beforeTime === 'i meant') && /^(?:|please|then|instead)$/.test(afterTime)) return { kind: 'time', time };
     if ((undertaking.test(beforeTime) || suggestion.test(beforeTime)) && /^(?:|instead|please|today)$/.test(afterTime)) return { kind: 'time', time };
     if (/^(?:would|does|will)$/.test(beforeTime) && /^work(?: for you)?$/.test(afterTime)) return { kind: 'time', time };
+    if (context.expectsTime && ((bare && betterTime.test(afterTime)) ||
+        (/^i(?:'d| would)? prefer$/.test(beforeTime) && !afterTime) ||
+        (beforeTime === 'is' && /^(?:ok(?:ay)?|good|fine)(?: (?:for|with) you)?$/.test(afterTime)))) return { kind: 'time', time };
     if (bare && timeWorks.test(afterTime)) return { kind: 'time', time };
   }
   if (asksChoice(clause)) return { kind: 'readback' };
@@ -269,7 +314,9 @@ export function interpretChoice(words: string, context: SceneContext = {}): Choi
     return { kind: 'other' };
   }
   if (context.expectsAvailability && canCheckIn.test(clause)) return { kind: 'assent' };
-  if (assent.test(clause) || acknowledgedCan.test(clause)) return { kind: 'assent' };
+  if (context.expectsTime && checkInThen.test(clause)) return { kind: 'assent' };
+  const answer = clause.replace(/^(?:mhm|mm-hm)[, ]+/, '').replace(/[, ]+(?:please|thanks|thank you)[.! ]*$/, '');
+  if (assent.test(answer) || acknowledgedCan.test(answer)) return { kind: 'assent' };
   return uncertain.kind === 'withdraw' || uncertain.revised || /\buncertain\b/.test(clause) ? uncertain : { kind: 'other' };
 }
 
@@ -285,8 +332,24 @@ export function sideAnswer(s: string) {
       /\b(?:start(?:s|ing)?|begins?|scheduled for)\b/.test(words)) {
     return 'I don’t have the shift start time here.';
   }
+  if (/^(?:what (?:if|happens? if)|what should i do if) (?:i'm|i am|i feel) still (?:sick|ill|unwell) tomorrow[.!? ]*$/.test(words)) {
+    return 'You can tell me how you’re feeling when we discuss tomorrow’s shift.';
+  }
+  if (/^(?:(?:is it (?:okay|ok|alright) if|can|could|may) i (?:text|message) you|can we (?:text|message))(?: instead(?: of (?:calling|a call))?)?[.!? ]*$/.test(words)) {
+    return 'We’re practicing a phone check-in. I don’t have a policy on texting.';
+  }
+  if (/^(?:will|does|could|would) (?:this|calling in sick) (?:affect|change) my (?:pay|wages)[.!? ]*$/.test(words)) {
+    return 'I don’t have information about sick pay here.';
+  }
+  if (/^(?:should|must|do) i (?:need to )?(?:contact|email|call|notify) (?:hr|human resources)[.!? ]*$/.test(words)) {
+    return 'I don’t have an HR notification policy here.';
+  }
+  if (/^(?:can|could|should) (?:someone (?:swap|trade) shifts with me|i (?:swap|trade) shifts(?: with someone)?)[.!? ]*$/.test(words)) {
+    return 'I don’t have the roster to confirm a shift swap.';
+  }
   if (/^(?:do (?:i|you) need|must i|am i required)\b/.test(words) &&
       /\b(?:medical details|(?:my |the )?symptoms|diagnosis|doctor's note)\b/.test(words)) {
+    if (words.includes("doctor's note")) return 'I don’t have a policy on doctor’s notes here.';
     return 'In this rehearsal, you can simply tell me you’re unwell and can’t come in.';
   }
 }
@@ -294,7 +357,7 @@ export function sideAnswer(s: string) {
 export function sideQuestion(s: string) {
   const words = normalize(s);
   return /^(?:who(?:'s| is| will)?|what|how|why|can|could|do|does|will|are|is|am|should|would|when)\b/.test(words) &&
-    /\b(?:cover(?:age|ing)?|your (?:role|job)|who (?:are you|am i (?:talking|speaking) to)|replacement|sick (?:pay|leave)|policy|doctor's note|schedule|shift)\b/.test(words) &&
+    /\b(?:cover(?:s|age|ing)?|your (?:role|job)|who (?:are you|am i (?:talking|speaking) to)|replacement|sick (?:pay|leave)|my (?:pay|wages)|hr|human resources|policy|doctor's note|schedule|shifts?)\b/.test(words) &&
     !/\b(?:call|check in|check back|phone|ring)\b/.test(words);
 }
 

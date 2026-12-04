@@ -65,6 +65,8 @@ The preview uses the experiment plan’s checkpoint and provisional coach script
 
 “Try again” restores the checkpoint question in a new attempt and carries pace and wait preferences forward. If two attempts sent the same words, even an earlier full playback report can arrive again. Such a report stays unattributed. A short assent then prompts a distinguishable offer or a request for the learner’s own time. Settling the new offer requires playback in this attempt followed by fresh assent.
 
+When the coach offers help, the session records the coach’s question and retains Morgan’s underlying question. Saying “Okay” to the coach returns to Morgan. The learner can then answer the original offer using its existing playback evidence.
+
 A reminder reads back the recorded time. The learner can comment on the exercise or ask what an option means and still keep the recorded decision. An explicit choice such as “leave tomorrow open” changes it, as does “do that” immediately after Morgan explains that option. A correction and a request to read it back in the same turn produce one reply with the updated choice. A request for slower speech in that turn applies to the reply.
 
 A withdrawal can use a shorter form of the agreed time. After agreement on four PM, “I cannot do four” reopens the choice, while “I cannot do four AM” leaves four PM in place. When the period of an agreement is unknown and the withdrawal could refer to it, Morgan reopens the choice and asks for clarification.

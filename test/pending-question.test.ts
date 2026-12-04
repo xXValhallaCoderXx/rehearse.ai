@@ -145,8 +145,7 @@ for (const remark of ['Actually, that went well.', 'No thanks.', 'I mean, that f
   test('a reflection on the exercise preserves the recorded five: ' + remark, async t => {
     const p = await call(t);
     const original = await agreeFive(p);
-    p.say(remark);
-    await until(() => p.events.some(e => e.type === 'caller.utterance' && e.text === remark));
+    assert.match(await p.turn(remark), /keep.*try again/i);
     const kept = await p.keep(fiveRecap);
     assert.equal(kept.decision?.seq, original);
     assert.ok(!kept.evidence.some(e => e.type === 'choice.reopened'));
@@ -321,6 +320,24 @@ test('repeated unrelated remarks reach a bounded choice of help, retry or exit',
   assert.equal((await p.keep(noTime)).decision, null);
 });
 
+test('acknowledging the coach’s help returns to Morgan before a short assent can agree to four', async t => {
+  const p = await call(t);
+  await p.play(await offerFour(p));
+  await p.turn('My train is running late.');
+  const help = await p.turn('I left my bag on the train.');
+  assert.match(help, /example.*try again.*stop/i);
+  assert.ok(p.events.some(e => e.type === 'question.asked' && e.speaker === 'coach' && e.expects === 'help'));
+  await p.play(help);
+  const returned = await p.turn('Okay.');
+  assert.match(returned, /four.*\?/i);
+  assert.ok(!p.events.some(e => e.type === 'decision.recorded'));
+  await p.play(returned);
+  await p.turn('Sounds good.');
+  const kept = await p.keep(fourRecap);
+  assert.ok(kept.decision?.outcome === 'agreed');
+  assert.ok(kept.evidence.some(e => e.type === 'caller.utterance' && e.text === 'Sounds good.' && e.seq === kept.decision?.utteranceSeq));
+});
+
 for (const recover of [false, true]) {
   test('a late duplicate of a fully played offer cannot settle identical replay audio; recover: ' + recover, async t => {
     const p = await call(t);
@@ -357,3 +374,57 @@ for (const recover of [false, true]) {
     }
   });
 }
+
+for (const [words, time] of [
+  ['Let me call you at noon.', 'noon'],
+  ['How about half past six?', '6:30'],
+]) {
+  test('a natural alternative needs playback of its own time: ' + words, async t => {
+    const p = await call(t);
+    await p.play(await offerFour(p));
+    const reply = await p.turn(words);
+    assert.ok(reply.includes(time));
+    assert.ok(!p.events.some(e => e.type === 'decision.recorded'));
+    await p.play(reply);
+    verifyAgreement(await p.keep('You agreed to check in at ' + time + '.'), time, words, reply);
+  });
+}
+
+for (const words of [
+  'I’d prefer six seats on the bus.',
+  'I’ll call my sister at noon.',
+  'Mhm, okay, but who covers my shift?',
+  'Can we play it by ear about lunch?',
+  'I’d like to call at quarter past four thirty.',
+]) {
+  test('an incidental preference or ambiguous time leaves Morgan’s offer unsettled: ' + words, async t => {
+    const p = await call(t);
+    await p.play(await offerFour(p));
+    const reply = await p.turn(words);
+    assert.doesNotMatch(reply, /we agreed|yes, .* works|left tomorrow open/i);
+    const kept = await p.keep(noTime);
+    assert.equal(kept.decision, null);
+    assert.ok(!kept.evidence.some(e => e.type === 'time.proposed' && e.by === 'caller'));
+  });
+}
+
+test('an example or someone else’s fever does not report the caller absent', async t => {
+  const h = await harness(t);
+  const { runId, end } = await h.invite();
+  const p = await h.connect(runId);
+  await until(() => p.frames.some(f => f.token === greeting));
+  p.say('Start.');
+  await until(() => p.frames.some(f => f.token?.includes('your shift supervisor')));
+  for (const words of ['My roommate woke up with a fever.', 'Do I need to mention I have a migraine?', 'I can’t make it to dinner.', 'I’m sick of waiting.']) {
+    p.say(words);
+    await until(() => h.events.some(e => e.type === 'caller.utterance' && e.text === words));
+    assert.ok(!h.events.some(e => e.type === 'checkpoint.saved' || e.type === 'decision.recorded'));
+  }
+  p.say('I’m calling to let you know I woke up with a fever.');
+  await until(() => p.frames.some(f => f.token === checkpointLine));
+  assert.equal(h.events.filter(e => e.type === 'checkpoint.saved').length, 1);
+  p.say('Please end the call.');
+  await until(() => h.events.some(e => e.type === 'session.ended'));
+  assert.equal((await h.ended(end)).status, 200);
+  assert.deepEqual(h.events.filter(e => e.type === 'session.ended').map(e => e.reason), ['stop']);
+});

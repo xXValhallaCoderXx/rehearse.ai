@@ -47,7 +47,7 @@ export type EndReason =
 
 export type PendingQuestion = {
   speaker: 'coach' | 'morgan';
-  expects: 'start' | 'absence' | 'availability' | 'time' | 'offer' | 'choice' | 'reflection';
+  expects: 'start' | 'absence' | 'availability' | 'time' | 'offer' | 'choice' | 'reflection' | 'help';
   text: string;
   replyId: string;
   proposalSeq?: number;

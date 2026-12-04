@@ -51,6 +51,7 @@ export class Rehearsal {
   #proposal?: TimeProposal & { seq: number };
   #decision?: Decision & { seq: number };
   #question?: PendingQuestion;
+  #helpQuestion?: PendingQuestion;
   #explainedOption?: 'open' | 'time';
   #acceptingReply?: Speech;
   #current?: Speech;
@@ -111,7 +112,12 @@ export class Rehearsal {
   }
 
   #setQuestion(question: PendingQuestion) {
-    this.#question = question;
+    // Coach help temporarily takes the floor. Morgan’s question keeps its original evidence.
+    if (question.expects === 'help') this.#helpQuestion = question;
+    else {
+      this.#question = question;
+      this.#helpQuestion = undefined;
+    }
     this.#record({ type: 'question.asked', ...question });
   }
 
@@ -145,7 +151,7 @@ export class Rehearsal {
 
   #propose(proposal: TimeProposal) {
     this.#proposal = { ...proposal, seq: this.#record({ type: 'time.proposed', ...proposal }) };
-    this.#question = undefined;
+    this.#question = this.#helpQuestion = undefined;
     this.#decision = undefined;
     this.#acceptingReply = undefined;
     return this.#proposal;
@@ -177,7 +183,7 @@ export class Rehearsal {
   #decide(decision: Decision) {
     this.#decision = { ...decision, seq: this.#record({ type: 'decision.recorded', ...decision }) };
     this.#acceptingReply = undefined;
-    this.#question = undefined;
+    this.#question = this.#helpQuestion = undefined;
     this.#detours = 0;
   }
 
@@ -227,7 +233,7 @@ export class Rehearsal {
     const fromAttemptId = this.attemptId;
     this.#attempt++;
     this.#phase = 'followup';
-    this.#proposal = this.#decision = this.#acceptingReply = this.#question = this.#explainedOption = undefined;
+    this.#proposal = this.#decision = this.#acceptingReply = this.#question = this.#helpQuestion = this.#explainedOption = undefined;
     this.#fragment = '';
     this.#held = false;
     this.#detours = 0;
@@ -299,7 +305,7 @@ export class Rehearsal {
   #reopen(utteranceSeq: number) {
     if (!this.#proposal && !this.#decision) return;
     this.#record({ type: 'choice.reopened', utteranceSeq });
-    this.#proposal = this.#decision = this.#question = this.#acceptingReply = undefined;
+    this.#proposal = this.#decision = this.#question = this.#helpQuestion = this.#acceptingReply = undefined;
     this.#phase = 'followup';
     this.#detours = 0;
   }
@@ -308,14 +314,14 @@ export class Rehearsal {
     const example = this.#decision
       ? 'You could say “keep this ending” or “try again.”'
       : 'For example, you could name a time to call, or say “leave tomorrow open.”';
-    this.#say('coach', prefix + 'Coach here. ' + example + ' Would you like an example, to try again, or to stop?');
+    this.#ask('coach', 'help', 'Coach here. ' + example + ' Would you like an example, to try again, or to stop?', prefix);
   }
 
   #example() {
     const text = this.#decision
       ? 'For example, you could say “keep this ending” to hear the recap, or “try again” to return to Morgan’s question.'
       : 'For example, you could say “I can check in at five” or “I’d like to leave tomorrow open.” What would you like to say to Morgan?';
-    this.#say('coach', text);
+    this.#ask('coach', 'help', text);
   }
 
   #recover(clarify: boolean, prefix = '') {
@@ -329,14 +335,15 @@ export class Rehearsal {
     const words = raw.trim();
     if (!words || this.#ended) return;
     const normalized = script.normalize(words);
-    if (script.stopRequested(normalized, this.#fragment)) {
+    const choosingEnding = !this.#kept && this.#question?.expects === 'reflection';
+    if (script.stopRequested(normalized, this.#fragment, choosingEnding)) {
       const utteranceSeq = this.#record({ type: 'caller.utterance', text: words });
       return this.#output.end({ reason: 'stop', utteranceSeq });
     }
     if (this.#kept) return;
     this.interrupt();
-    const { changes, content } = script.preferences(normalized);
-    const retry = script.retryRequested(content);
+    const { changes, content } = script.preferences(script.joinControlFragment(normalized, this.#fragment));
+    const retry = script.retryRequested(content, choosingEnding);
     const repeat = script.repeatRequested(content);
     const repeatQuestion = script.repeatQuestionRequested(content);
     const keep = script.keepRequested(content) && !!this.#checkpoint;
@@ -351,7 +358,7 @@ export class Rehearsal {
         this.#held = false;
         this.#fragment = '';
         if (repeatQuestion) {
-          this.#detours = Math.max(1, this.#detours);
+          if (!repeat) this.#detours = Math.max(1, this.#detours);
           return this.#repeatQuestion('', true);
         }
         if (resume) return this.#repeatQuestion('', true);
@@ -409,6 +416,7 @@ export class Rehearsal {
     this.#explainedOption = turn.explainedOption;
     const prefix = explanation ? explanation + ' ' : '';
     const readDecision = () => this.#say('morgan', prefix + script.readback(this.#decision), { coachAfter: !!this.#decision });
+    if (choice.kind === 'assent' && this.#helpQuestion) return this.#repeatQuestion('', true);
     if (choice.kind === 'readback' || (choice.kind === 'askTime' && this.#decision)) return readDecision();
     if (choice.kind === 'defer') {
       this.#decide({ outcome: 'deferred', utteranceSeq: seq });
@@ -426,7 +434,7 @@ export class Rehearsal {
     }
     const proposal = this.#proposal;
     const playbackSeq = pending?.expects === 'offer' && pending.proposalSeq === proposal?.seq ? pending.playbackSeq : undefined;
-    const heardOffer = proposal?.by === 'morgan' && playbackSeq !== undefined && !this.#decision;
+    const heardOffer = proposal?.by === 'morgan' && playbackSeq !== undefined && !this.#decision && !this.#helpQuestion;
     if (choice.kind === 'time') {
       const activeTime = this.#decision?.outcome === 'deferred' ? undefined : proposal?.time;
       const time = (activeTime && script.resolveTimeReference(choice.time, activeTime)) ?? choice.time;
@@ -461,7 +469,7 @@ export class Rehearsal {
     }
     if (choice.kind === 'uncertain') {
       if (choice.revised && this.#decision) this.#reopen(seq);
-      return readBack ? readDecision() : this.#recover(true, prefix);
+      return readBack ? readDecision() : this.#recover(!this.#decision, prefix);
     }
     if (readBack) return readDecision();
     if (explanation) return this.#say('morgan', explanation);
