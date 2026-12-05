@@ -89,7 +89,8 @@ const condition = /\b(?:if|when|whenever|once|in case|unless)\b/;
 // bare plural can be a first term (“between pauses and stops”), so both still wait.
 const determiner = /(?:the|these|those|my|your|its|their|our)\s+/;
 const comparedSet = new RegExp(`^(?:${determiner.source})?(?:(?:two|both|all|each|several|various|different)(?:\\s+\\w+)?|them|us|these|those)$|^${determiner.source}\\w+s$|^(?:turns|tries|attempts|calls|sessions|sentences|words|questions|replies|answers)$`);
-// Phrases named after a comma (“between the two phrases, pause and I’m done”) are the members being compared.
+// A pair named after a comma (“between the two phrases, pause and I’m done”) holds the members being compared. Anything
+// else after the comma (“…the two phrases, just stop the call”) is a separate request.
 const phraseSet = new RegExp(`^(?:${determiner.source})?(?:(?:two|both|all|several|different)\\s+)?(?:phrases|words|sayings|expressions)$`);
 const comparedTerm = (asked: string) => /\bbetween\s+(.+)$/.exec(asked)?.[1].trim();
 function opensComparison(asked: string) {
@@ -125,7 +126,9 @@ function afterQuestion(sentence: string) {
     // The words compared with a control are asked about, not said, so “I’m done”, “goodbye” or “I need to go” here is no
     // exit. Only a bare “and” joins the second term, and a request to the listener (“and please stop the call”) is never one.
     const explicitRequest = segment.replace(requestTo, '') !== segment || /\bplease$/.test(segment);
-    if (!comparing && /^[,—–]+$/.test(joins[i / 2 - 1]) && phraseSet.test(comparedTerm(asked) ?? '') && !addressedRequest(segment)) {
+    const namesPair = i + 2 < parts.length && parts[i + 1] === undefined && /^and$/.test(joins[i / 2]) &&
+      !/^(?:just|actually|okay|ok|so|sorry|now|well|anyway|i mean)\b/.test(segment) && !addressedRequest(segment);
+    if (!comparing && /^[,—–]+$/.test(joins[i / 2 - 1]) && phraseSet.test(comparedTerm(asked) ?? '') && namesPair) {
       asked += ', ' + segment;
       comparing = true;
       continue;

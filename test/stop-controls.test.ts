@@ -395,3 +395,23 @@ for (const stage of ['opening', 'checkpoint'] as const) {
     assert.equal(p.kept.length, 0);
   });
 }
+
+// Re-review of 0f46c17: after “the two phrases,” only an actual pair (“pause and I’m done”) names the members being
+// compared. A standalone request after the comma (“just stop the call”, “actually I need to go”) ends the call.
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const words of ['What’s the difference between the two phrases, just stop the call.',
+    'Can you explain the difference between the two phrases, actually I need to go.',
+    'What’s the difference between the two phrases, I need to go.']) {
+    test(`0f46c17 re-review: a request after “the two phrases,” ends the call once: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await p.stop(words);
+      assert.equal(p.kept.length, 0);
+    });
+  }
+  test(`0f46c17 re-review: a pair named after “the two phrases,” is explained and keeps the call open: ${stage}`, async t => {
+    const p = await call(t);
+    if (stage === 'checkpoint') await p.checkpoint();
+    await explainedThenStopped(p, 'Can you explain the difference between the two phrases, pause and I need to go?');
+  });
+}
