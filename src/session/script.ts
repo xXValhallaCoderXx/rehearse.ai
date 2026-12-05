@@ -61,6 +61,35 @@ const asksAboutControls = (words: string) => controlsLead.test(words) && mention
 // A list of controls (“pause, rewind, and stop”) continues the question that names them.
 const endsWithControl = new RegExp(`\\b${controlName.source}$`);
 const controlList = new RegExp(`^(?:(?:and|or) )?(?:the )?${controlName.source}(?: (?:and|or) (?:the )?${controlName.source})*$`);
+// Discourse words and a vocative can open a question (“coach, can you explain…”). They are not the question.
+const questionOpener = /^(?:(?:okay|ok|actually|sorry|so|coach|morgan|um+|uh+|wait)[, ]+)+/;
+// A request for an explanation can coordinate another request (“can you explain the controls and stop the call?”).
+// In a wh-question a coordinated verb stays in the question (“how do I pause and stop the call?”).
+const explanationRequest = /^(?:(?:can|could|would) you (?:please )?(?:explain|tell me)|(?:please )?(?:explain|tell me))\b/;
+
+/**
+ * The words after a question that form a separate request, or ''. The question runs through any list of
+ * the controls it names. A comma or dash ends it, and so does a coordinated request that is explicit
+ * (“and please stop the call”) or that follows a request for an explanation.
+ */
+function afterQuestion(sentence: string) {
+  const question = sentence.trim().replace(questionOpener, '');
+  // Odd indices hold the comma or dash before each segment, or undefined after a bare “and” or “but”.
+  const parts = question.split(/\s*([,—–]+)\s*(?:(?:and|but)(?: then)?\s+)?|\s+(?:and|but)(?: then)?\s+/);
+  const coordinatesRequests = explanationRequest.test(question);
+  let asked = parts[0];
+  for (let i = 2; i < parts.length; i += 2) {
+    const segment = parts[i];
+    if (endsWithControl.test(asked) && controlList.test(segment)) {
+      asked += ' ' + segment;
+      continue;
+    }
+    const explicit = segment.replace(requestTo, '') !== segment || /\bplease$/.test(segment);
+    if (parts[i - 1] || coordinatesRequests || explicit) return parts.filter((_, j) => j >= i && j % 2 === 0).join(', ');
+    asked += ' ' + segment;
+  }
+  return '';
+}
 
 function exitIntent(words: string) {
   let stop: boolean | undefined;
@@ -74,14 +103,10 @@ function exitIntent(words: string) {
     }
     // Help comes before exit. A question the coach answers about the controls never ends the call.
     if (infoQuestion.test(sentence) || asksAboutControls(sentence.trim())) {
-      // The question runs to the next comma or dash, through any list of the controls it names.
-      // A separate request can follow it.
+      // A separate request can follow the question in the same sentence.
       stop ??= false;
-      const parts = sentence.split(/\s*[,—–]+\s*/);
-      let end = 1;
-      if (endsWithControl.test(parts[0].trim())) while (end < parts.length && controlList.test(parts[end].trim())) end++;
-      sentence = parts.slice(end).join(', ');
-      if (!sentence.trim()) continue;
+      sentence = afterQuestion(sentence);
+      if (!sentence) continue;
     }
     const clauses = sentence.replace(pauseAfterStop, () => { stop ??= false; return ' '; })
       .replace(/\b(don't|do not|never)\s*[,—–-]\s*/g, '$1 ')
