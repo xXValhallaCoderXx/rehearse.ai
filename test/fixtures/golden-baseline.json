@@ -1,0 +1,2043 @@
+{
+ "source": "84f2d8c296d214a5eb281c22b1e5d69a56e7c284",
+ "traces": {
+  "example, start, agree to four, keep": {
+   "wire": [
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "21m00Tcm4TlvDq8ikWAM-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "For example, “Hi Morgan, I’m sick and can’t come in today.” You can use your own words. Say start when you’re ready.",
+     "last": true
+    },
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "UgBBYS2sOqTuMpoF3BR0-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "Hi, this is Morgan, your shift supervisor. What’s up?",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Could you check in at four o’clock?",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Tomorrow ",
+     "last": false
+    },
+    {
+     "type": "text",
+     "token": "stays ",
+     "last": false
+    },
+    {
+     "type": "text",
+     "token": "open.",
+     "last": true
+    },
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "21m00Tcm4TlvDq8ikWAM-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "You agreed to check in at four o’clock.",
+     "last": true
+    },
+    {
+     "type": "end"
+    }
+   ],
+   "events": [
+    {
+     "type": "session.started",
+     "preferences": {
+      "pace": "normal",
+      "wait": "normal"
+     },
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 1
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R1",
+     "pace": "normal",
+     "text": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 2
+    },
+    {
+     "type": "question.asked",
+     "speaker": "coach",
+     "expects": "start",
+     "text": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "replyId": "R1",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 3
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R1",
+     "playedText": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 4
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Can I have an example?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 5
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R2",
+     "pace": "normal",
+     "text": "For example, “Hi Morgan, I’m sick and can’t come in today.” You can use your own words. Say start when you’re ready.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 6
+    },
+    {
+     "type": "question.asked",
+     "speaker": "coach",
+     "expects": "start",
+     "text": "For example, “Hi Morgan, I’m sick and can’t come in today.” You can use your own words. Say start when you’re ready.",
+     "replyId": "R2",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 7
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R2",
+     "playedText": "For example, “Hi Morgan, I’m sick and can’t come in today.” You can use your own words. Say start when you’re ready.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 8
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Start.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 9
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R3",
+     "pace": "normal",
+     "text": "Hi, this is Morgan, your shift supervisor. What’s up?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 10
+    },
+    {
+     "type": "question.asked",
+     "speaker": "morgan",
+     "expects": "absence",
+     "text": "Hi, this is Morgan, your shift supervisor. What’s up?",
+     "replyId": "R3",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 11
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R3",
+     "playedText": "Hi, this is Morgan, your shift supervisor. What’s up?",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 12
+    },
+    {
+     "type": "caller.utterance",
+     "text": "I’m sick and can’t come in today.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 13
+    },
+    {
+     "type": "checkpoint.saved",
+     "checkpointId": "C1",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 14
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R4",
+     "pace": "normal",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 15
+    },
+    {
+     "type": "question.asked",
+     "speaker": "morgan",
+     "expects": "availability",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "replyId": "R4",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 16
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R4",
+     "playedText": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 17
+    },
+    {
+     "type": "caller.utterance",
+     "text": "What time should I call?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 18
+    },
+    {
+     "type": "time.proposed",
+     "by": "morgan",
+     "time": "four o’clock",
+     "throughText": "Could you check in at four",
+     "replyId": "R5",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 19
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R5",
+     "pace": "normal",
+     "text": "Could you check in at four o’clock?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 20
+    },
+    {
+     "type": "question.asked",
+     "speaker": "morgan",
+     "expects": "offer",
+     "text": "Could you check in at four o’clock?",
+     "replyId": "R5",
+     "proposalSeq": 19,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 21
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R5",
+     "playedText": "Could you check in at four o’clock?",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 22
+    },
+    {
+     "type": "question.heard",
+     "replyId": "R5",
+     "proposalSeq": 19,
+     "playbackSeq": 22,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 23
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Okay.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 24
+    },
+    {
+     "type": "decision.recorded",
+     "outcome": "agreed",
+     "time": "four o’clock",
+     "proposalSeq": 19,
+     "playbackSeq": 22,
+     "utteranceSeq": 24,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 25
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R6",
+     "pace": "normal",
+     "text": "Tomorrow stays open.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 26
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R6",
+     "playedText": "Tomorrow stays open.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 27
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R7",
+     "pace": "normal",
+     "text": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 28
+    },
+    {
+     "type": "question.asked",
+     "speaker": "coach",
+     "expects": "reflection",
+     "text": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "replyId": "R7",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 29
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R7",
+     "playedText": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 30
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Keep this ending.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 31
+    },
+    {
+     "type": "attempt.kept",
+     "utteranceSeq": 31,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 32
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R8",
+     "pace": "normal",
+     "text": "You agreed to check in at four o’clock.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 33
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R8",
+     "playedText": "You agreed to check in at four o’clock.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 34
+    },
+    {
+     "type": "recap.delivery",
+     "keepSeq": 32,
+     "delivery": "confirmed",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 35
+    },
+    {
+     "type": "session.ended",
+     "reason": "completed",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 36
+    }
+   ]
+  },
+  "side question, slower rewind, leave open, readback, stop in recap": {
+   "wire": [
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "21m00Tcm4TlvDq8ikWAM-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "last": true
+    },
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "UgBBYS2sOqTuMpoF3BR0-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Tomorrow ",
+     "last": false
+    },
+    {
+     "type": "text",
+     "token": "stays ",
+     "last": false
+    },
+    {
+     "type": "text",
+     "token": "open.",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "last": true
+    },
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "UgBBYS2sOqTuMpoF3BR0-flash_v2-0.8_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Tomorrow ",
+     "last": false
+    },
+    {
+     "type": "text",
+     "token": "stays ",
+     "last": false
+    },
+    {
+     "type": "text",
+     "token": "open.",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "We left tomorrow open.",
+     "last": true
+    },
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "21m00Tcm4TlvDq8ikWAM-flash_v2-0.8_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Tomorrow is open.",
+     "last": true
+    },
+    {
+     "type": "end"
+    }
+   ],
+   "events": [
+    {
+     "type": "session.started",
+     "preferences": {
+      "pace": "normal",
+      "wait": "normal"
+     },
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 1
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R1",
+     "pace": "normal",
+     "text": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 2
+    },
+    {
+     "type": "question.asked",
+     "speaker": "coach",
+     "expects": "start",
+     "text": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "replyId": "R1",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 3
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R1",
+     "playedText": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 4
+    },
+    {
+     "type": "caller.utterance",
+     "text": "I’m sick today.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 5
+    },
+    {
+     "type": "checkpoint.saved",
+     "checkpointId": "C1",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 6
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R2",
+     "pace": "normal",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 7
+    },
+    {
+     "type": "question.asked",
+     "speaker": "morgan",
+     "expects": "availability",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "replyId": "R2",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 8
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R2",
+     "playedText": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 9
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Who is covering my shift?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 10
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R3",
+     "pace": "normal",
+     "text": "Tomorrow stays open.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 11
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R3",
+     "playedText": "Tomorrow stays open.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 12
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R4",
+     "pace": "normal",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 13
+    },
+    {
+     "type": "question.asked",
+     "speaker": "morgan",
+     "expects": "availability",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "replyId": "R4",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 14
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": null,
+     "replyId": null,
+     "playedText": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "status": "partial",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 15
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Slower, please. Try again.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 16
+    },
+    {
+     "type": "preferences.changed",
+     "preferences": {
+      "pace": "slow",
+      "wait": "normal"
+     },
+     "utteranceSeq": 16,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 17
+    },
+    {
+     "type": "attempt.replayed",
+     "fromAttemptId": "A1",
+     "checkpointId": "C1",
+     "utteranceSeq": 16,
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 18
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R5",
+     "pace": "slow",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 19
+    },
+    {
+     "type": "question.asked",
+     "speaker": "morgan",
+     "expects": "availability",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "replyId": "R5",
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 20
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": null,
+     "replyId": null,
+     "playedText": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "status": "partial",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 21
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Leave tomorrow open.",
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 22
+    },
+    {
+     "type": "decision.recorded",
+     "outcome": "deferred",
+     "utteranceSeq": 22,
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 23
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R6",
+     "pace": "slow",
+     "text": "Tomorrow stays open.",
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 24
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": null,
+     "replyId": null,
+     "playedText": "Tomorrow stays open.",
+     "status": "partial",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 25
+    },
+    {
+     "type": "caller.utterance",
+     "text": "What did we decide?",
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 26
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R7",
+     "pace": "slow",
+     "text": "We left tomorrow open.",
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 27
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A2",
+     "replyId": "R7",
+     "playedText": "We left tomorrow open.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 28
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R8",
+     "pace": "slow",
+     "text": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 29
+    },
+    {
+     "type": "question.asked",
+     "speaker": "coach",
+     "expects": "reflection",
+     "text": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "replyId": "R8",
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 30
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Keep this ending.",
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 31
+    },
+    {
+     "type": "attempt.kept",
+     "utteranceSeq": 31,
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 32
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R9",
+     "pace": "slow",
+     "text": "Tomorrow is open.",
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 33
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A2",
+     "replyId": "R9",
+     "playedText": "Tomorrow is open.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 34
+    },
+    {
+     "type": "recap.delivery",
+     "keepSeq": 32,
+     "delivery": "confirmed",
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 35
+    },
+    {
+     "type": "session.ended",
+     "reason": "completed",
+     "attemptId": "A2",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 36
+    }
+   ]
+  },
+  "unsure twice, help, example, stop": {
+   "wire": [
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "21m00Tcm4TlvDq8ikWAM-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "last": true
+    },
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "UgBBYS2sOqTuMpoF3BR0-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Could you check in at four o’clock?",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Would you like to choose a check-in time, or leave tomorrow open?",
+     "last": true
+    },
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "21m00Tcm4TlvDq8ikWAM-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "Coach here. For example, you could name a time to call, or say “leave tomorrow open.” Would you like an example, to try again, or to stop?",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "For example, you could say “I can check in at five” or “I’d like to leave tomorrow open.” What would you like to say to Morgan?",
+     "last": true
+    },
+    {
+     "type": "end"
+    }
+   ],
+   "events": [
+    {
+     "type": "session.started",
+     "preferences": {
+      "pace": "normal",
+      "wait": "normal"
+     },
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 1
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R1",
+     "pace": "normal",
+     "text": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 2
+    },
+    {
+     "type": "question.asked",
+     "speaker": "coach",
+     "expects": "start",
+     "text": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "replyId": "R1",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 3
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R1",
+     "playedText": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 4
+    },
+    {
+     "type": "caller.utterance",
+     "text": "I’m sick today.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 5
+    },
+    {
+     "type": "checkpoint.saved",
+     "checkpointId": "C1",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 6
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R2",
+     "pace": "normal",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 7
+    },
+    {
+     "type": "question.asked",
+     "speaker": "morgan",
+     "expects": "availability",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "replyId": "R2",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 8
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R2",
+     "playedText": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 9
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Do you have a time in mind?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 10
+    },
+    {
+     "type": "time.proposed",
+     "by": "morgan",
+     "time": "four o’clock",
+     "throughText": "Could you check in at four",
+     "replyId": "R3",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 11
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R3",
+     "pace": "normal",
+     "text": "Could you check in at four o’clock?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 12
+    },
+    {
+     "type": "question.asked",
+     "speaker": "morgan",
+     "expects": "offer",
+     "text": "Could you check in at four o’clock?",
+     "replyId": "R3",
+     "proposalSeq": 11,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 13
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R3",
+     "playedText": "Could you check in at four o’clock?",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 14
+    },
+    {
+     "type": "question.heard",
+     "replyId": "R3",
+     "proposalSeq": 11,
+     "playbackSeq": 14,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 15
+    },
+    {
+     "type": "caller.utterance",
+     "text": "I might have a better idea by four.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 16
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R4",
+     "pace": "normal",
+     "text": "Would you like to choose a check-in time, or leave tomorrow open?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 17
+    },
+    {
+     "type": "question.asked",
+     "speaker": "morgan",
+     "expects": "choice",
+     "text": "Would you like to choose a check-in time, or leave tomorrow open?",
+     "replyId": "R4",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 18
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R4",
+     "playedText": "Would you like to choose a check-in time, or leave tomorrow open?",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 19
+    },
+    {
+     "type": "caller.utterance",
+     "text": "I’m still not sure.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 20
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R5",
+     "pace": "normal",
+     "text": "Coach here. For example, you could name a time to call, or say “leave tomorrow open.” Would you like an example, to try again, or to stop?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 21
+    },
+    {
+     "type": "question.asked",
+     "speaker": "coach",
+     "expects": "help",
+     "text": "Coach here. For example, you could name a time to call, or say “leave tomorrow open.” Would you like an example, to try again, or to stop?",
+     "replyId": "R5",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 22
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R5",
+     "playedText": "Coach here. For example, you could name a time to call, or say “leave tomorrow open.” Would you like an example, to try again, or to stop?",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 23
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Can you give me an example?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 24
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R6",
+     "pace": "normal",
+     "text": "For example, you could say “I can check in at five” or “I’d like to leave tomorrow open.” What would you like to say to Morgan?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 25
+    },
+    {
+     "type": "question.asked",
+     "speaker": "coach",
+     "expects": "help",
+     "text": "For example, you could say “I can check in at five” or “I’d like to leave tomorrow open.” What would you like to say to Morgan?",
+     "replyId": "R6",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 26
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R6",
+     "playedText": "For example, you could say “I can check in at five” or “I’d like to leave tomorrow open.” What would you like to say to Morgan?",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 27
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Please end the call.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 28
+    },
+    {
+     "type": "session.ended",
+     "reason": "stop",
+     "utteranceSeq": 28,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 29
+    }
+   ]
+  },
+  "interrupted offer, okay, readback, keep": {
+   "wire": [
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "21m00Tcm4TlvDq8ikWAM-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "last": true
+    },
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "UgBBYS2sOqTuMpoF3BR0-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Could you check in at four o’clock?",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "We haven’t agreed on a check-in time.",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "We haven’t agreed on a check-in time.",
+     "last": true
+    },
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "21m00Tcm4TlvDq8ikWAM-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "I couldn’t confirm a check-in time.",
+     "last": true
+    },
+    {
+     "type": "end"
+    }
+   ],
+   "events": [
+    {
+     "type": "session.started",
+     "preferences": {
+      "pace": "normal",
+      "wait": "normal"
+     },
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 1
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R1",
+     "pace": "normal",
+     "text": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 2
+    },
+    {
+     "type": "question.asked",
+     "speaker": "coach",
+     "expects": "start",
+     "text": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "replyId": "R1",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 3
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R1",
+     "playedText": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 4
+    },
+    {
+     "type": "caller.utterance",
+     "text": "I’m sick today.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 5
+    },
+    {
+     "type": "checkpoint.saved",
+     "checkpointId": "C1",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 6
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R2",
+     "pace": "normal",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 7
+    },
+    {
+     "type": "question.asked",
+     "speaker": "morgan",
+     "expects": "availability",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "replyId": "R2",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 8
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R2",
+     "playedText": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 9
+    },
+    {
+     "type": "caller.utterance",
+     "text": "When should I check back?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 10
+    },
+    {
+     "type": "time.proposed",
+     "by": "morgan",
+     "time": "four o’clock",
+     "throughText": "Could you check in at four",
+     "replyId": "R3",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 11
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R3",
+     "pace": "normal",
+     "text": "Could you check in at four o’clock?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 12
+    },
+    {
+     "type": "question.asked",
+     "speaker": "morgan",
+     "expects": "offer",
+     "text": "Could you check in at four o’clock?",
+     "replyId": "R3",
+     "proposalSeq": 11,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 13
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R3",
+     "playedText": "Could you check in at",
+     "status": "interrupted",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 14
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Okay.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 15
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R4",
+     "pace": "normal",
+     "text": "We haven’t agreed on a check-in time.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 16
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R4",
+     "playedText": "We haven’t agreed on a check-in time.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 17
+    },
+    {
+     "type": "caller.utterance",
+     "text": "What time did we agree on?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 18
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R5",
+     "pace": "normal",
+     "text": "We haven’t agreed on a check-in time.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 19
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": null,
+     "replyId": null,
+     "playedText": "We haven’t agreed on a check-in time.",
+     "status": "partial",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 20
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Keep it.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 21
+    },
+    {
+     "type": "attempt.kept",
+     "utteranceSeq": 21,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 22
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R6",
+     "pace": "normal",
+     "text": "I couldn’t confirm a check-in time.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 23
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R6",
+     "playedText": "I couldn’t confirm a check-in time.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 24
+    },
+    {
+     "type": "recap.delivery",
+     "keepSeq": 22,
+     "delivery": "confirmed",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 25
+    },
+    {
+     "type": "session.ended",
+     "reason": "completed",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 26
+    }
+   ]
+  },
+  "controls question, hold, resume, propose five, hang up": {
+   "wire": [
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "21m00Tcm4TlvDq8ikWAM-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Coach here. Saying “give me a moment” pauses so you can think. Saying stop ends the practice call. You can also say repeat, ask for extra thinking time, or say try again. Would you like an example, or are you ready to start with Morgan?",
+     "last": true
+    },
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "UgBBYS2sOqTuMpoF3BR0-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Yes, five works.",
+     "last": true
+    },
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "21m00Tcm4TlvDq8ikWAM-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "last": true
+    },
+    {
+     "type": "text",
+     "token": "Of course. Take your time.",
+     "last": true
+    },
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "UgBBYS2sOqTuMpoF3BR0-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "Yes, six works.",
+     "last": true
+    },
+    {
+     "type": "language",
+     "ttsLanguage": "en-US",
+     "ttsProvider": "ElevenLabs",
+     "voice": "21m00Tcm4TlvDq8ikWAM-flash_v2-1.0_0.5_0.75"
+    },
+    {
+     "type": "text",
+     "token": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "last": true
+    }
+   ],
+   "events": [
+    {
+     "type": "session.started",
+     "preferences": {
+      "pace": "normal",
+      "wait": "normal"
+     },
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 1
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R1",
+     "pace": "normal",
+     "text": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 2
+    },
+    {
+     "type": "question.asked",
+     "speaker": "coach",
+     "expects": "start",
+     "text": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "replyId": "R1",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 3
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R1",
+     "playedText": "I’m your practice coach. This is an AI rehearsal for calling in sick. You can ask for an example or start with Morgan now. Say repeat, ask for extra thinking time, or say stop at any point.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 4
+    },
+    {
+     "type": "caller.utterance",
+     "text": "What’s the difference between pause and stop?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 5
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R2",
+     "pace": "normal",
+     "text": "Coach here. Saying “give me a moment” pauses so you can think. Saying stop ends the practice call. You can also say repeat, ask for extra thinking time, or say try again. Would you like an example, or are you ready to start with Morgan?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 6
+    },
+    {
+     "type": "question.asked",
+     "speaker": "coach",
+     "expects": "start",
+     "text": "Coach here. Saying “give me a moment” pauses so you can think. Saying stop ends the practice call. You can also say repeat, ask for extra thinking time, or say try again. Would you like an example, or are you ready to start with Morgan?",
+     "replyId": "R2",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 7
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R2",
+     "playedText": "Coach here. Saying “give me a moment” pauses so you can think. Saying stop ends the practice call. You can also say repeat, ask for extra thinking time, or say try again. Would you like an example, or are you ready to start with Morgan?",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 8
+    },
+    {
+     "type": "caller.utterance",
+     "text": "I’m sick today.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 9
+    },
+    {
+     "type": "checkpoint.saved",
+     "checkpointId": "C1",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 10
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R3",
+     "pace": "normal",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 11
+    },
+    {
+     "type": "question.asked",
+     "speaker": "morgan",
+     "expects": "availability",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "replyId": "R3",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 12
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R3",
+     "playedText": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 13
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Hold on.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 14
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Go on.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 15
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R4",
+     "pace": "normal",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 16
+    },
+    {
+     "type": "question.asked",
+     "speaker": "morgan",
+     "expects": "availability",
+     "text": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "replyId": "R4",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 17
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": null,
+     "replyId": null,
+     "playedText": "Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?",
+     "status": "partial",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 18
+    },
+    {
+     "type": "caller.utterance",
+     "text": "I can call at five.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 19
+    },
+    {
+     "type": "time.proposed",
+     "by": "caller",
+     "time": "five o’clock",
+     "utteranceSeq": 19,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 20
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R5",
+     "pace": "normal",
+     "text": "Yes, five works.",
+     "accepts": {
+      "proposalSeq": 20,
+      "throughText": "Yes, five works"
+     },
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 21
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R5",
+     "playedText": "Yes, five works.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 22
+    },
+    {
+     "type": "decision.recorded",
+     "outcome": "agreed",
+     "time": "five o’clock",
+     "proposalSeq": 20,
+     "playbackSeq": 22,
+     "utteranceSeq": 19,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 23
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R6",
+     "pace": "normal",
+     "text": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 24
+    },
+    {
+     "type": "question.asked",
+     "speaker": "coach",
+     "expects": "reflection",
+     "text": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "replyId": "R6",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 25
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R6",
+     "playedText": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 26
+    },
+    {
+     "type": "caller.utterance",
+     "text": "Give me extra thinking time.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 27
+    },
+    {
+     "type": "preferences.changed",
+     "preferences": {
+      "pace": "normal",
+      "wait": "extra"
+     },
+     "utteranceSeq": 27,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 28
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R7",
+     "pace": "normal",
+     "text": "Of course. Take your time.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 29
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R7",
+     "playedText": "Of course. Take your time.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 30
+    },
+    {
+     "type": "caller.fragment",
+     "text": "I can…",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 31
+    },
+    {
+     "type": "caller.utterance",
+     "text": "I can call at six.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 32
+    },
+    {
+     "type": "time.proposed",
+     "by": "caller",
+     "time": "six o’clock",
+     "utteranceSeq": 32,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 33
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "morgan",
+     "replyId": "R8",
+     "pace": "normal",
+     "text": "Yes, six works.",
+     "accepts": {
+      "proposalSeq": 33,
+      "throughText": "Yes, six works"
+     },
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 34
+    },
+    {
+     "type": "playback.reported",
+     "attemptId": "A1",
+     "replyId": "R8",
+     "playedText": "Yes, six works.",
+     "status": "complete",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 35
+    },
+    {
+     "type": "decision.recorded",
+     "outcome": "agreed",
+     "time": "six o’clock",
+     "proposalSeq": 33,
+     "playbackSeq": 35,
+     "utteranceSeq": 32,
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 36
+    },
+    {
+     "type": "reply.planned",
+     "speaker": "coach",
+     "replyId": "R9",
+     "pace": "normal",
+     "text": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 37
+    },
+    {
+     "type": "question.asked",
+     "speaker": "coach",
+     "expects": "reflection",
+     "text": "Coach here. What did you and Morgan decide? You can keep this ending or try again.",
+     "replyId": "R9",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 38
+    },
+    {
+     "type": "session.ended",
+     "reason": "hangup",
+     "endedBy": "unknown",
+     "attemptId": "A1",
+     "v": 1,
+     "runId": "RUN",
+     "seq": 39
+    }
+   ]
+  }
+ }
+}

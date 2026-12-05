@@ -1,12 +1,18 @@
 import type { DialogueTurn, MorganTurn } from '../model/morgan.ts';
+import * as coachText from './coach.ts';
+import type { CoachDriver, CoachHooks, CoachTag } from './coach.ts';
 import type { AttemptEvent, Decision, EndReason, EventData, KeptEnding, PendingQuestion, Playback, Preferences, Recap, ReplyRef,
   SessionEvent, TimeProposal } from './contract.ts';
 import * as script from './script.ts';
 
 export type Speech = {
-  ref: ReplyRef; speaker: 'coach' | 'morgan'; pace: Preferences['pace']; basis: number;
+  ref: ReplyRef; speaker: 'coach' | 'morgan' | 'role'; pace: Preferences['pace']; basis: number;
   text?: string; turn?: MorganTurn; accepts?: { proposalSeq: number; throughText: string };
   coachAfter?: boolean; recap?: boolean; returnTo?: PendingQuestion;
+  /** Student-led preview only: the named role this reply speaks, and the hooks that tag and guard a coach stream. */
+  role?: string; coach?: CoachHooks;
+  /** Student-led preview only: while this reply plays, it may claim words it shares with earlier replies. */
+  preferActive?: boolean;
 };
 
 type Output = {
@@ -37,12 +43,20 @@ export class Run {
 }
 
 const previewRecap: Recap = ending => script.recapWording(ending.decision);
-type Phase = 'intro' | 'absence' | 'followup' | 'reflection';
+const morganOpening = 'Hi, this is Morgan, your shift supervisor. What’s up?';
+/** 'open' is the student’s own practice in the opt-in student-led preview. The baseline never enters it. */
+type Phase = 'intro' | 'absence' | 'followup' | 'reflection' | 'open';
+type OpenPractice = { role: string; checkpoint?: { checkpointId: string; text: string; role: string }; said: number[] };
 
 export class Rehearsal {
   readonly #run: Run;
   readonly #output: Output;
   readonly #recap: Recap;
+  /** Undefined for the baseline. Every student-led branch below checks it. */
+  readonly #coach?: CoachDriver;
+  #open?: OpenPractice;
+  #openCheckpoints = 0;
+  #before?: Speech;
   #attempt = 1;
   #nextReply = 1;
   #phase: Phase = 'intro';
@@ -68,10 +82,11 @@ export class Rehearsal {
   #ended = false;
   #dialogue: (DialogueTurn & { replyId?: string })[] = [];
 
-  constructor(run: Run, output: Output, recap: Recap = previewRecap) {
+  constructor(run: Run, output: Output, recap: Recap = previewRecap, coach?: CoachDriver) {
     this.#run = run;
     this.#output = output;
     this.#recap = recap;
+    this.#coach = coach;
   }
 
   get attemptId() { return 'A' + this.#attempt; }
@@ -79,7 +94,7 @@ export class Rehearsal {
 
   start() {
     this.#record({ type: 'session.started', preferences: this.#preferences });
-    this.#ask('coach', 'start', script.greeting);
+    this.#ask('coach', 'start', this.#coach?.greeting ?? script.greeting);
   }
 
   #record(data: AttemptEvent) {
@@ -102,12 +117,14 @@ export class Rehearsal {
     const ref = { runId: this.#run.id, attemptId: this.attemptId, replyId: 'R' + this.#nextReply++ };
     const speech = { ref, speaker, pace: this.#preferences.pace, basis: this.#basis };
     this.#current = speech;
+    this.#before = this.#last;
     this.#last = speech;
     if (speaker === 'morgan') this.#dialogue.push({ role: 'assistant', content: '', replyId: ref.replyId });
     return speech;
   }
 
-  #say(speaker: Speech['speaker'], text: string, details: Partial<Pick<Speech, 'accepts' | 'recap' | 'coachAfter' | 'returnTo'>> = {}) {
+  #say(speaker: Speech['speaker'], text: string,
+       details: Partial<Pick<Speech, 'accepts' | 'recap' | 'coachAfter' | 'returnTo' | 'role' | 'preferActive'>> = {}) {
     const speech = this.#new(speaker);
     Object.assign(speech, details, { text });
     // Morgan asks only through #ask, #offer and #resumeOffer. Whatever she states here, such as a readback
@@ -129,7 +146,7 @@ export class Rehearsal {
     this.#record({ type: 'question.asked', ...question });
   }
 
-  #ask(speaker: Speech['speaker'], expects: PendingQuestion['expects'], text: string, prefix = '',
+  #ask(speaker: PendingQuestion['speaker'], expects: PendingQuestion['expects'], text: string, prefix = '',
        evidence?: Pick<PendingQuestion, 'proposalSeq' | 'playbackSeq'>) {
     const speech = this.#new(speaker);
     this.planned(speech, prefix + text);
@@ -140,7 +157,13 @@ export class Rehearsal {
   planned(speech: Speech, text: string) {
     speech.text = text;
     this.#record({ type: 'reply.planned', speaker: speech.speaker, replyId: speech.ref.replyId,
-      pace: speech.pace, text, ...(speech.accepts && { accepts: speech.accepts }) });
+      pace: speech.pace, text, ...(speech.role && { role: speech.role }), ...(speech.accepts && { accepts: speech.accepts }) });
+    // Student-led preview: the first complete line of a role is the checkpoint that rewind restores word for word.
+    const open = this.#open;
+    if (open && !open.checkpoint && speech.turn && speech.speaker === 'role' && speech.role === open.role && this.current(speech)) {
+      open.checkpoint = { checkpointId: 'O' + ++this.#openCheckpoints, text, role: open.role };
+      this.#record({ type: 'checkpoint.saved', checkpointId: open.checkpoint.checkpointId, text });
+    }
   }
 
   #answer(callerText: string, instruction: string, coachAfter = false, returnTo?: PendingQuestion) {
@@ -257,7 +280,9 @@ export class Rehearsal {
   }
 
   #replay(utteranceSeq: number) {
-    if (!this.#checkpoint) return this.#say('coach', 'You can start with Morgan now, or ask for an example.');
+    const open = this.#open?.checkpoint;
+    if (this.#open && !open) return this.#say('coach', 'There’s nothing to try again yet. You can keep going, or ask me for words.', { preferActive: true });
+    if (!this.#checkpoint && !open) return this.#say('coach', 'You can start with Morgan now, or ask for an example.');
     const fromAttemptId = this.attemptId;
     this.#attempt++;
     this.#phase = 'followup';
@@ -266,8 +291,17 @@ export class Rehearsal {
     this.#held = false;
     this.#detours = 0;
     this.#dialogue = [];
-    this.#record({ type: 'attempt.replayed', fromAttemptId, checkpointId: this.#checkpoint.checkpointId, utteranceSeq });
-    this.#ask('morgan', 'availability', this.#checkpoint.text);
+    if (open) {
+      // Student-led preview: the role speaks its stored checkpoint line again in a new attempt.
+      this.#phase = 'open';
+      this.#open = { role: open.role, checkpoint: open, said: [] };
+      this.#record({ type: 'attempt.replayed', fromAttemptId, checkpointId: open.checkpointId, utteranceSeq });
+      return this.#say('role', open.text, { role: open.role, preferActive: true });
+    }
+    this.#open = undefined;
+    const checkpoint = this.#checkpoint!;
+    this.#record({ type: 'attempt.replayed', fromAttemptId, checkpointId: checkpoint.checkpointId, utteranceSeq });
+    this.#ask('morgan', 'availability', checkpoint.text);
   }
 
   /**
@@ -309,7 +343,8 @@ export class Rehearsal {
     if (last?.accepts && this.#proposal?.by === 'caller' && !this.#decision) return this.#acceptCaller(this.#proposal);
     const played = this.#dialogue.find(t => t.replyId === last?.ref.replyId)?.content;
     const text = last?.text || played;
-    if (last && text) return this.#say(last.speaker, text, { coachAfter: last.coachAfter });
+    if (last && text) return this.#say(last.speaker, text, { coachAfter: last.coachAfter,
+      ...(last.role && { role: last.role }), ...(last.preferActive && { preferActive: true }) });
     this.#say('coach', 'Take your time. You can carry on when you’re ready.');
   }
 
@@ -326,7 +361,11 @@ export class Rehearsal {
     this.#kept = Object.freeze({ runId: this.#run.id, attemptId: this.attemptId, keepSeq,
       proposal: this.#proposal ? Object.freeze({ ...this.#proposal }) : null,
       decision: this.#decision ? Object.freeze({ ...this.#decision }) : null, evidence: Object.freeze(evidence) });
-    this.#say('coach', this.#recap(this.#kept), { recap: true });
+    const open = this.#open;
+    if (!open) return this.#say('coach', this.#recap(this.#kept), { recap: true });
+    // Student-led preview: quote only what the student said to the role in the kept attempt.
+    const said = evidence.flatMap(e => e.type === 'caller.utterance' && open.said.includes(e.seq) ? [e.text] : []);
+    this.#say('coach', coachText.openRecap(open.role, said, text => this.#output.alreadySent(text)), { recap: true, preferActive: true });
   }
 
   finish(reason: EndReason) {
@@ -371,7 +410,7 @@ export class Rehearsal {
 
   #recover(clarify: boolean, prefix = '') {
     this.#detours = Math.min(2, this.#detours + 1);
-    if (this.#detours === 2) return this.#help(prefix);
+    if (this.#detours === 2) return this.#coach ? this.#coachTurn(this.#turn.text, this.#turn.seq, prefix) : this.#help(prefix);
     if (clarify) return this.#ask('morgan', 'choice', script.clarify, prefix);
     return this.#repeatQuestion(prefix, true, true);
   }
@@ -380,6 +419,7 @@ export class Rehearsal {
   get #coachAfterDetour() { return !!this.#decision && !this.#question; }
 
   #controls(text: string) {
+    if (this.#open) return this.#say('coach', text, { preferActive: true });
     if (this.#phase === 'intro') return this.#ask('coach', 'start', text + ' Would you like an example, or are you ready to start with Morgan?');
     this.#say('coach', text, { returnTo: this.#detour(this.#question), coachAfter: this.#coachAfterDetour });
   }
@@ -399,7 +439,7 @@ export class Rehearsal {
     const retry = script.retryRequested(content, choosingEnding);
     const repeat = script.repeatRequested(content);
     const repeatQuestion = script.repeatQuestionRequested(content);
-    const keep = script.keepRequested(content) && !!this.#checkpoint;
+    const keep = script.keepRequested(content) && (!!this.#checkpoint || !!this.#open?.checkpoint);
     const hold = script.holdRequested(content);
     const resume = this.#held && /^(?:(?:okay|ok)[, ]+)?(?:go on|continue|carry on|go ahead|i'm ready)[.! ]*$/.test(content);
     if (retry || repeat || repeatQuestion || keep || hold || resume || !content) {
@@ -410,11 +450,13 @@ export class Rehearsal {
       if (resume || repeatQuestion || repeat) {
         this.#held = false;
         this.#fragment = '';
+        // Student-led preview: in the student’s own practice, or straight after a coach reply, the last reply is the question.
+        const coachLed = !!this.#open || !!this.#last?.coach;
         if (repeatQuestion) {
           if (!repeat) this.#detours = Math.max(1, this.#detours);
-          return this.#repeatQuestion('', true);
+          return coachLed ? this.#repeat() : this.#repeatQuestion('', true);
         }
-        if (resume) return this.#repeatQuestion('', true);
+        if (resume) return coachLed ? this.#repeat() : this.#repeatQuestion('', true);
         return this.#repeat();
       }
       if (this.#held) return;
@@ -432,8 +474,20 @@ export class Rehearsal {
     }
     this.#fragment = '';
     const seq = this.#utterance(callerText, changes);
+    this.#turn = { text: callerText, seq };
     const controls = script.controlsAnswer(s);
     if (controls) return this.#controls(controls);
+    if (this.#open) {
+      // Student-led preview: the student’s own practice, after every control above has had its turn.
+      if (coachText.wantsPlannedPractice(s)) {
+        this.#open = undefined;
+        this.#phase = 'absence';
+        this.#detours = 0;
+        return this.#ask('morgan', 'absence', morganOpening);
+      }
+      this.#open.said.push(seq);
+      return this.#coachTurn(callerText, seq);
+    }
     if (this.#phase === 'intro' || this.#phase === 'absence') {
       if (script.isAbsence(s)) {
         this.#dialogue.push({ role: 'user', content: callerText });
@@ -443,14 +497,25 @@ export class Rehearsal {
         this.#detours = 0;
         return this.#ask('morgan', 'availability', this.#checkpoint.text);
       }
-      if (script.wantsExample(s)) return this.#ask('coach', 'start', 'For example, “Hi Morgan, I’m sick and can’t come in today.” You can use your own words. Say start when you’re ready.');
-      if (script.startsScene(s)) {
-        this.#phase = 'absence';
-        return this.#ask('morgan', 'absence', 'Hi, this is Morgan, your shift supervisor. What’s up?');
+      if (this.#coach) {
+        // Student-led preview: only a whole request to begin opens Morgan’s scene. The coach works out the rest.
+        if (coachText.wantsToStart(s) || (coachText.wantsPlannedPractice(s) && !script.helpRequested(s) && !script.wantsExample(s))) {
+          this.#phase = 'absence';
+          this.#detours = 0;
+          return this.#ask('morgan', 'absence', morganOpening);
+        }
+        if (this.#phase === 'intro' || script.wantsExample(s)) return this.#coachTurn(callerText, seq);
+      } else {
+        if (script.wantsExample(s)) return this.#ask('coach', 'start', 'For example, “Hi Morgan, I’m sick and can’t come in today.” You can use your own words. Say start when you’re ready.');
+        if (script.startsScene(s)) {
+          this.#phase = 'absence';
+          return this.#ask('morgan', 'absence', morganOpening);
+        }
+        if (this.#phase === 'intro') return this.#ask('coach', 'start', 'Would you like an example, or are you ready to start with Morgan?');
       }
-      if (this.#phase === 'intro') return this.#ask('coach', 'start', 'Would you like an example, or are you ready to start with Morgan?');
       this.#dialogue.push({ role: 'user', content: callerText });
       if (this.#detours++ > 0) {
+        if (this.#coach) return this.#coachTurn(callerText, seq);
         return this.#say('coach', 'You can tell Morgan why you called, ask me for an example, or stop.');
       }
       return this.#answer(callerText, 'Respond briefly as the supervisor using the known facts. Leave the question to the application.', false, this.#question);
@@ -459,7 +524,7 @@ export class Rehearsal {
     const pending = this.#question;
     const explainedOption = this.#explainedOption;
     this.#explainedOption = undefined;
-    if (script.helpRequested(s)) return this.#example();
+    if (script.helpRequested(s)) return this.#coach ? this.#coachTurn(callerText, seq) : this.#example();
     // Answer a grounded side question, then apply any choice the learner made in the same turn.
     const side = script.sideQuestions(s);
     if (side.answer && !side.rest) return this.#recover(false, side.answer + ' ');
@@ -534,14 +599,95 @@ export class Rehearsal {
     if (readBack) return readDecision();
     if (explanation) return this.#say('morgan', explanation, { coachAfter: this.#coachAfterDetour });
     if (continuing || script.sideQuestion(s) || /^(?:hello|can you hear me|are you (?:still )?there)[?.! ]*$/.test(s)) {
-      if (++this.#detours > 2) return this.#help();
+      if (++this.#detours > 2) return this.#coach ? this.#coachTurn(callerText, seq) : this.#help();
       return this.#answer(callerText, 'Answer briefly using only the known scene facts. If a detail is unknown, say so. The application will ask the pending question again.',
         this.#coachAfterDetour, pending);
     }
     if (this.#decision) {
-      if (++this.#detours > 1) return this.#help();
+      if (++this.#detours > 1) return this.#coach ? this.#coachTurn(callerText, seq) : this.#help();
       return this.#ask('coach', 'reflection', 'Would you like to keep this ending, or try again?');
     }
+    // Student-led preview: words the scene cannot place go to the coach, who knows Morgan’s pending question.
+    if (this.#coach) return this.#coachTurn(callerText, seq);
     return this.#recover(false);
+  }
+
+  // Student-led preview (REH-21). Nothing below runs for the baseline.
+
+  #turn = { text: '', seq: 0 };
+
+  /** A model-led coach reply. The stream is tagged and guarded before any word reaches the caller. */
+  #coachTurn(callerText: string, utteranceSeq: number, prefix = '') {
+    const coach = this.#coach!;
+    const speech = this.#new('coach');
+    speech.preferActive = true;
+    // Like the scripted help, a coach turn in Morgan’s scene supersedes her offer. A following “okay” returns to her
+    // question, and only a restatement heard through the time can settle it.
+    if (this.#phase === 'followup' || this.#phase === 'reflection') {
+      this.#setQuestion({ speaker: 'coach', expects: 'help', text: '', replyId: speech.ref.replyId });
+      this.#detour(this.#question);
+    }
+    speech.turn = { ref: speech.ref, sceneFacts: '', callerText, history: this.#coachHistory(utteranceSeq),
+      instructions: coach.instructions(this.#coachState()) };
+    const unsent = (lines: string[]) => coachText.freshLine(lines, text => this.#output.alreadySent(text.trim()));
+    speech.coach = {
+      onTag: tag => this.#coachTagged(speech, tag, prefix, utteranceSeq),
+      onGuard: claim => unsent(claim === 'agreement' ? coachText.agreementHints : coachText.controlHints),
+      checksAgreement: () => this.#phase !== 'open',
+    };
+    this.#output.speak(speech);
+  }
+
+  /** The tag decides the speaker before any word is sent. A new role starts the student’s own practice. */
+  #coachTagged(speech: Speech, tag: CoachTag, prefix: string, utteranceSeq: number) {
+    if (!this.current(speech) || this.#kept || this.#ended) return;
+    const unsent = (lines: string[]) => coachText.freshLine(lines, text => this.#output.alreadySent(text));
+    if (tag.kind === 'role') {
+      let lead = '';
+      if (this.#open?.role !== tag.role) {
+        // Morgan’s scene no longer applies in this attempt, so nothing from it can reach this practice’s recap.
+        if (this.#proposal || this.#decision) this.#record({ type: 'choice.reopened', utteranceSeq });
+        this.#proposal = this.#decision = this.#question = this.#helpQuestion = this.#acceptingReply = this.#detoured = undefined;
+        this.#explainedOption = undefined;
+        this.#phase = 'open';
+        this.#open = { role: tag.role, said: [] };
+        speech.basis = this.#basis;
+        lead = unsent(coachText.roleLeads(tag.role));
+      }
+      speech.speaker = 'role';
+      speech.role = tag.role;
+      return (prefix + lead).trim();
+    }
+    const steppingOut = !!this.#open && this.#before?.speaker === 'role';
+    return (prefix + (steppingOut ? unsent(coachText.coachLeads) : '')).trim();
+  }
+
+  #coachState() {
+    if (this.#open) return `You are playing ${this.#open.role} in the student’s own practice. Stay in that role unless the student asks for help, words or something else; then answer as [coach].`;
+    if (this.#phase === 'intro') return 'The call has just started. The student has not chosen what to practise yet.';
+    if (this.#phase === 'absence') return 'The student started the planned practice. Morgan answered and is waiting to hear why they are calling.';
+    const choice = ` Current choice with Morgan: ${script.readback(this.#decision)}`;
+    if (this.#phase === 'reflection') return `The planned practice reached its end.${choice} The coach asked whether to keep this ending or try again.`;
+    const question = this.#question?.speaker === 'morgan' ? ` Morgan’s pending question: “${this.#question.text}”` : '';
+    return `The student is in the planned practice. Morgan accepted today’s absence.${question}${choice} ` +
+      'The application returns to Morgan’s question when the student is ready.';
+  }
+
+  /** What this attempt said and played, oldest first. Replies use the words Relay reported as played, when it did. */
+  #coachHistory(currentSeq: number) {
+    const events = this.#run.events.filter(e => e.attemptId === this.attemptId);
+    const played = new Map<string, string>();
+    for (const e of events) {
+      if (e.type === 'playback.reported' && e.replyId && e.playedText.length > (played.get(e.replyId)?.length ?? 0)) played.set(e.replyId, e.playedText);
+    }
+    const turns: DialogueTurn[] = [];
+    for (const e of events) {
+      if (e.type === 'caller.utterance' && e.seq !== currentSeq) turns.push({ role: 'user', content: e.text });
+      if (e.type === 'reply.planned') {
+        const label = e.speaker === 'role' ? `[role: ${e.role}]` : e.speaker === 'morgan' ? '[Morgan]' : '[coach]';
+        turns.push({ role: 'assistant', content: label + ' ' + (played.get(e.replyId) ?? e.text) });
+      }
+    }
+    return turns.slice(-16);
   }
 }

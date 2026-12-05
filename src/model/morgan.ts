@@ -13,7 +13,8 @@ const role = 'Play Morgan, the employee’s fictional shift supervisor in a phon
 const recovery = 'Let’s pause here.';
 
 export type DialogueTurn = { role: 'user' | 'assistant'; content: string };
-export type MorganTurn = { ref: ReplyRef; sceneFacts: string; callerText: string; history?: DialogueTurn[] };
+/** `instructions` replaces Morgan’s role and scene facts, for the opt-in student-led coach. */
+export type MorganTurn = { ref: ReplyRef; sceneFacts: string; callerText: string; history?: DialogueTurn[]; instructions?: string };
 
 type Status = 'completed' | 'cancelled' | 'timeout' | 'quota' | 'rate_limited' |
   'authentication_failed' | 'permission_denied' | 'model_unavailable' | 'incomplete' | 'provider_error';
@@ -62,7 +63,7 @@ export function createMorganResponder({
   timeoutMs = 10_000,
 }: { client?: OpenAI; model?: string; timeoutMs?: number } = {}) {
   return async function* respond(
-    { ref, sceneFacts, callerText, history }: MorganTurn, signal: AbortSignal,
+    { ref, sceneFacts, callerText, history, instructions }: MorganTurn, signal: AbortSignal,
   ): AsyncGenerator<TextChunk, MorganResult> {
     const result: MorganResult = {
       status: 'incomplete', requestedModel: model, returnedModel: null, morganText: '',
@@ -76,7 +77,7 @@ export function createMorganResponder({
     try {
       const { data: events, response } = await client.responses.create({
         model, stream: true, store: false, max_output_tokens: 128, service_tier: 'default',
-        instructions: role + '\n' + sceneFacts, input: history?.length ? [...history, { role: 'user', content: callerText }] : callerText,
+        instructions: instructions ?? role + '\n' + sceneFacts, input: history?.length ? [...history, { role: 'user', content: callerText }] : callerText,
       }, { signal: active, maxRetries: 0 }).withResponse();
       result.rateLimits = {
         requests: response.headers.get('x-ratelimit-limit-requests'),
