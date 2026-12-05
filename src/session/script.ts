@@ -78,9 +78,9 @@ const condition = /\b(?:if|when|whenever|once|in case|unless)\b/;
 
 /**
  * The words after a question that form a separate request, or ''. The question runs through any list of
- * the controls it names. A comma or dash ends it, and so does a coordinated request that is explicit
- * (“and please stop the call”), a complete refusal (“but I don’t want to continue”), or that follows a request
- * for an explanation.
+ * the controls it names, and through the second term of a comparison (“between pause and I’m done”). A comma
+ * or dash ends it, and so does a coordinated request that is explicit (“and please stop the call”), a complete
+ * refusal (“but I don’t want to continue”), or that follows a request for an explanation.
  */
 function afterQuestion(sentence: string) {
   const question = sentence.trim().replace(questionOpener, '');
@@ -88,10 +88,19 @@ function afterQuestion(sentence: string) {
   const parts = question.split(/\s*([,—–]+)\s*(?:(?:and|but)(?: then)?\s+)?|\s+(?:and|but)(?: then)?\s+/);
   const coordinatesRequests = explanationRequest.test(question);
   let asked = parts[0];
+  // “Between X” still needs its second term. A list of controls after it supplies one.
+  let comparing = /\bbetween\b/.test(asked);
   for (let i = 2; i < parts.length; i += 2) {
     const segment = parts[i];
     if (endsWithControl.test(asked) && controlList.test(segment)) {
       asked += ' ' + segment;
+      comparing = false;
+      continue;
+    }
+    // The words compared with a control are asked about, not said, so “I’m done” or “goodbye” here is no exit.
+    if (comparing && parts[i - 1] === undefined) {
+      asked += ' and ' + segment;
+      comparing = false;
       continue;
     }
     const explicit = segment.replace(requestTo, '') !== segment || /\bplease$/.test(segment) ||

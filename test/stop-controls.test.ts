@@ -307,3 +307,29 @@ for (const stage of ['opening', 'checkpoint'] as const) {
     });
   }
 }
+
+// Re-review of 3df4a16: the second term of a comparison (“between pause and I’m done”) is asked about, not said.
+// The paired refusal without a comparison, “Can you explain how to pause and I don’t want to continue”, still ends
+// the call in the PR #7 review cases above.
+
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const words of ['What’s the difference between pause and I’m done?', 'What’s the difference between pause and goodbye?',
+    'Can you explain the difference between pause and stop the call?']) {
+    test(`3df4a16 re-review: a question comparing a control with an exit phrase is explained and keeps the call open: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await explainedThenStopped(p, words);
+    });
+  }
+  // Once the comparison has both terms, an explicit request that follows it still ends the call.
+  for (const words of ['What’s the difference between pause and stop, and please end the call?',
+    'What’s the difference between pause and stop and please end the call?',
+    'What’s the difference between pause, rewind, and stop and I don’t want to continue']) {
+    test(`3df4a16 re-review: a stop request after a completed comparison ends the call once: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await p.stop(words);
+      assert.equal(p.kept.length, 0);
+    });
+  }
+}
