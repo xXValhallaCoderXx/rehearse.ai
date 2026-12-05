@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import type { EndReason } from '../session/contract.ts';
-import { RelaySession, Run } from './relay.ts';
-import type { Observe, Respond } from './relay.ts';
+import { Run } from '../session/rehearsal.ts';
+import { RelaySession } from './relay.ts';
+import type { Observe, Respond, SceneOptions } from './relay.ts';
 
 type Call = { run: Run; phase: 'invited' | 'live' | 'disconnected'; session?: RelaySession; timer?: NodeJS.Timeout };
 
@@ -11,11 +12,13 @@ export class Calls {
   readonly #observe: Observe;
   readonly #respond: Respond;
   readonly #graceMs: number;
+  readonly #options: SceneOptions;
 
-  constructor(observe: Observe, respond: Respond, graceMs: number) {
+  constructor(observe: Observe, respond: Respond, graceMs: number, options: SceneOptions) {
     this.#observe = observe;
     this.#respond = respond;
     this.#graceMs = graceMs;
+    this.#options = options;
   }
 
   invite(callSid: string) {
@@ -33,12 +36,11 @@ export class Calls {
     clearTimeout(call.timer);
     call.timer = undefined;
     call.phase = 'live';
-    const session = new RelaySession(call.run, socket, this.#respond, end => this.#finish(callSid, call, end));
+    const session = new RelaySession(call.run, this.#observe, socket, this.#respond, end => this.#finish(callSid, call, end), this.#options);
     call.session = session;
     socket.once('close', () => {
       if (call.phase !== 'live' || this.#entries.get(callSid) !== call) return;
       session.release();
-      call.session = undefined;
       call.phase = 'disconnected';
       // The signed Connect action and the socket close can arrive in either order.
       call.timer = setTimeout(() => this.#finish(callSid, call, { reason: 'transport_lost' }), this.#graceMs).unref();
@@ -58,10 +60,9 @@ export class Calls {
     if (this.#entries.get(callSid) !== call) return;
     this.#entries.delete(callSid);
     clearTimeout(call.timer);
-    call.session?.close();
+    if (!call.session) return;
+    call.session.finish(end);
+    this.#observe({ type: 'session.close', runId: call.run.id, attemptId: call.session.attemptId, ...end });
     call.session = undefined;
-    if (call.phase === 'invited') return;
-    call.run.event({ type: 'session.ended', attemptId: 'A1', ...end });
-    this.#observe({ type: 'session.close', runId: call.run.id, attemptId: 'A1', ...end });
   }
 }
