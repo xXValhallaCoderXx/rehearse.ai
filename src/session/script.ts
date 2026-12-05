@@ -61,8 +61,16 @@ const infoQuestion = /^\s*(?:(?:okay|ok|actually|sorry|so|um+|uh+|wait)[, ]+)*(?
 const controlName = /(?:stop(?! by\b)|pause|rewind|try again|start over|thinking time|extra time|controls?|commands?)/;
 const controlsLead = /^(?:(?:okay|ok|sorry|so|coach|um+|uh+)[, ]+)*(?:what|which|how|(?:can|could) you (?:explain|tell me)|explain|if i say|(?:should|do|can) i say)\b/;
 const mentionsControl = new RegExp(`\\b${controlName.source}\\b`);
-/** The coach answers this as a question about the call controls (“can you explain pause and stop?”). */
-const asksAboutControls = (words: string) => controlsLead.test(words) && mentionsControl.test(words);
+// A phrase the learner asks about (“what does ‘I need to go’ mean?”, “between pause and I’m done”), read as the exit check reads it.
+function namedExit(question: string) {
+  return question.split(/\s*(?:[,;:—–"“”]+|\b(?:and|or|between|(?:if|when) i say|say|saying|said)\b)\s*/)
+    .map(part => requestIn(part.replace(/[.!?…]+$/, '').replace(/^(?:(?:what|how) )?(?:does|do|would|will|did)\s+/, '')
+      .replace(/\s+(?:mean|means|meant|do|does|work|works)$/, '')))
+    // A bare verb (“start and end”) is part of another question. “Stop” itself is already a control.
+    .find(phrase => phrase && (refusal(phrase) || (/\s/.test(phrase.replace(requestTo, '')) && exitAction.test(phrase.replace(requestTo, '')))));
+}
+/** The coach answers this as a question about the call controls (“can you explain pause and stop?”) or an exit phrase. */
+const asksAboutControls = (words: string) => controlsLead.test(words) && (mentionsControl.test(words) || !!namedExit(words));
 // A list of controls (“pause, rewind, and stop”) continues the question that names them.
 const endsWithControl = new RegExp(`\\b${controlName.source}$`);
 const controlList = new RegExp(`^(?:(?:and|or) )?(?:the )?${controlName.source}(?: (?:and|or) (?:the )?${controlName.source})*$`);
@@ -75,14 +83,21 @@ const explanationRequest = /^(?:(?:can|could|would) you (?:please )?(?:explain|t
 // A complete refusal has its own subject, so it cannot be a second verb in the question. It stays in the question
 // only when the question has made it a condition (“what happens if I say pause and I don’t want to continue?”).
 const condition = /\b(?:if|when|whenever|once|in case|unless)\b/;
-// “Between” waits for a second term after a single term (“between pause”). A pair or set (“between the two controls”,
-// “between them”, “between the controls”) or an interval (“the pause between turns”) already names everything compared.
-// A bare plural can be a first term (“between pauses and stops”), so it still waits.
-const comparedSet = /^(?:(?:the|these|those|my|your|its|their|our)\s+)?(?:two|both|all|each|several|various|different|them|us|these|those)\b|^(?:the|these|those|my|your|its|their|our)\s+\w+s$|^(?:turns|tries|attempts|calls|sessions|sentences|words|questions|replies|answers)$/;
+// “Between” waits for a second term after a single term (“between pause”). A pair or set that is the whole term
+// (“between the two controls”, “between them”, “between the controls”) or an interval (“the pause between turns”) already
+// names everything compared. Words after the set name its members (“between the two phrases pause and I’m done”), and a
+// bare plural can be a first term (“between pauses and stops”), so both still wait.
+const determiner = /(?:the|these|those|my|your|its|their|our)\s+/;
+const comparedSet = new RegExp(`^(?:${determiner.source})?(?:(?:two|both|all|each|several|various|different)(?:\\s+\\w+)?|them|us|these|those)$|^${determiner.source}\\w+s$|^(?:turns|tries|attempts|calls|sessions|sentences|words|questions|replies|answers)$`);
+// Phrases named after a comma (“between the two phrases, pause and I’m done”) are the members being compared.
+const phraseSet = new RegExp(`^(?:${determiner.source})?(?:(?:two|both|all|several|different)\\s+)?(?:phrases|words|sayings|expressions)$`);
+const comparedTerm = (asked: string) => /\bbetween\s+(.+)$/.exec(asked)?.[1].trim();
 function opensComparison(asked: string) {
-  const term = /\bbetween\s+(.+)$/.exec(asked)?.[1].trim();
+  const term = comparedTerm(asked);
   return !!term && !comparedSet.test(term);
 }
+// A request addressed to the listener (“please stop the call”, “can you end it”) is never a compared phrase.
+const addressedRequest = (segment: string) => /^(?:please|(?:can|could|would|will) you)\b/.test(segment) || /\bplease$/.test(segment);
 
 /**
  * The words after a question that form a separate request, or ''. The question runs through any list of
@@ -107,10 +122,15 @@ function afterQuestion(sentence: string) {
       comparing = false;
       continue;
     }
-    // The words compared with a control are asked about, not said, so “I’m done” or “goodbye” here is no exit. Only a
-    // bare “and” joins the second term, and an explicit request (“and please stop the call”) is never one.
+    // The words compared with a control are asked about, not said, so “I’m done”, “goodbye” or “I need to go” here is no
+    // exit. Only a bare “and” joins the second term, and a request to the listener (“and please stop the call”) is never one.
     const explicitRequest = segment.replace(requestTo, '') !== segment || /\bplease$/.test(segment);
-    if (comparing && parts[i - 1] === undefined && /^(?:and)(?: then)?$/.test(joins[i / 2 - 1]) && !explicitRequest) {
+    if (!comparing && /^[,—–]+$/.test(joins[i / 2 - 1]) && phraseSet.test(comparedTerm(asked) ?? '') && !addressedRequest(segment)) {
+      asked += ', ' + segment;
+      comparing = true;
+      continue;
+    }
+    if (comparing && parts[i - 1] === undefined && /^(?:and)(?: then)?$/.test(joins[i / 2 - 1]) && !addressedRequest(segment)) {
       asked += ' and ' + segment;
       comparing = false;
       continue;
@@ -442,8 +462,12 @@ export function sideAnswer(s: string) {
 
 /** A question about the call controls gets the coach’s explanation. */
 export function controlsAnswer(s: string) {
-  if (!asksAboutControls(normalize(s))) return;
-  return 'Coach here. Saying “give me a moment” pauses so you can think. Saying stop ends the practice call. ' +
+  const words = normalize(s);
+  if (!asksAboutControls(words)) return;
+  // A question about another way to leave (“what does ‘I need to go’ mean?”) hears that it ends the call too.
+  const exit = namedExit(words);
+  const other = exit && !/^(?:stop|end)(?: (?:the|this) (?:call|practice))?$/.test(exit) ? 'Other ways of saying you want to leave, like that one, end it too. ' : '';
+  return 'Coach here. Saying “give me a moment” pauses so you can think. Saying stop ends the practice call. ' + other +
     'You can also say repeat, ask for extra thinking time, or say try again.';
 }
 

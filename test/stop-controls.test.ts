@@ -360,3 +360,38 @@ for (const stage of ['opening', 'checkpoint'] as const) {
     });
   }
 }
+
+// Re-review of 06ae827: a set that names its members (“the two phrases pause and I’m done”) is not yet a complete
+// comparison, and an exit phrase named as the second term (“and I need to go”) is asked about, not said. The same words
+// end the call on their own, are explained when asked about, and a separate request after the question still ends it.
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const words of ['What’s the difference between the two phrases pause and I’m done?',
+    'What’s the difference between the phrases pause and I need to go?',
+    'What’s the difference between the two phrases, pause and I’m done?']) {
+    test(`06ae827 re-review: a question naming an exit phrase is explained and keeps the call open: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await explainedThenStopped(p, words);
+    });
+  }
+  test(`06ae827 re-review: “I need to go” on its own ends the call once: ${stage}`, async t => {
+    const p = await call(t);
+    if (stage === 'checkpoint') await p.checkpoint();
+    await p.stop('I need to go.');
+    assert.equal(p.kept.length, 0);
+  });
+  test(`06ae827 re-review: asking what “I need to go” means is explained and keeps the call open: ${stage}`, async t => {
+    const p = await call(t);
+    if (stage === 'checkpoint') await p.checkpoint();
+    const frames = p.frames.length;
+    await explainedThenStopped(p, 'What does “I need to go” mean?');
+    const heard = p.frames.slice(frames).filter(f => f.type === 'text').map(f => f.token).join('');
+    assert.match(heard, /Other ways of saying you want to leave, like that one, end it too\./);
+  });
+  test(`06ae827 re-review: a separate request to stop after asking what “I need to go” means ends the call once: ${stage}`, async t => {
+    const p = await call(t);
+    if (stage === 'checkpoint') await p.checkpoint();
+    await p.stop('Can you explain what “I need to go” means, and please stop the call?');
+    assert.equal(p.kept.length, 0);
+  });
+}
