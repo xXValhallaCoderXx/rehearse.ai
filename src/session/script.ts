@@ -381,14 +381,32 @@ export function controlsAnswer(s: string) {
     'You can also say repeat, ask for extra thinking time, or say try again.';
 }
 
-const filler = /^(?:(?:okay|ok|thanks|thank you|so|well|and|actually|hmm+|um+|uh+|right|i see|got it)[,.!?… ]*)*$/;
-/** Answer each grounded side question and keep the learner’s other words for the scene. */
+const filler = /^(?:(?:okay|ok|thanks|thank you|so|well|and|actually|please|hmm+|um+|uh+|right|i see|got it)[,.!?… ]*)*$/;
+// A coordinated clause that opens another request or question (“…start, and can we leave tomorrow open?”).
+// Coordinated nouns (“start and end”, “my symptoms and a doctor’s note”) stay in one question.
+const nextClause = /(?:i|we|can|could|would|will|may|shall|should|let's|let us|leave|keep|make|how about|what about|maybe|perhaps|do|does|is|are|what|when|who|where|why|how)\b/;
+const coordinated = new RegExp(`(,?\\s+(?:and|but)(?: then)?\\s+(?=${nextClause.source})|,\\s+(?=${nextClause.source}))`);
+
+/** Answer each grounded side question and keep the learner’s other words, including a coordinated request, for the scene. */
 export function sideQuestions(s: string) {
   const answers: string[] = [];
   const rest: string[] = [];
+  const answer = (found?: string) => { if (found && !answers.includes(found)) answers.push(found); };
   for (const piece of normalize(s).split(/(?<=[.!?;])\s+|,?\s+(?=(?:actually|on second thought|scratch that|anyway)\b)/)) {
-    const answer = sideAnswer(piece);
-    if (answer) { if (!answers.includes(answer)) answers.push(answer); }
+    // Separators sit at odd indices. A side question answers only its own clause when one clause matches.
+    const parts = piece.split(coordinated);
+    const found = parts.map((part, i) => i % 2 ? undefined : sideAnswer(part));
+    if (parts.length > 1 && found.some(Boolean)) {
+      let kept = '';
+      for (let i = 0; i < parts.length; i += 2) {
+        if (found[i]) answer(found[i]);
+        else kept += (kept ? parts[i - 1] : '') + parts[i];
+      }
+      if (kept) rest.push(kept);
+      continue;
+    }
+    const whole = sideAnswer(piece);
+    if (whole) answer(whole);
     else rest.push(piece);
   }
   if (!answers.length) return { answer: '', rest: s };

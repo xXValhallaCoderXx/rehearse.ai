@@ -643,3 +643,27 @@ for (const detour of detours) {
     citesResumedOffer(t, kept, resumed, original, detourPlayback.seq);
   });
 }
+
+// PR #6 re-review, blocker 2: a coordinated request after a grounded side question.
+
+for (const words of ['What time does my shift start, and can we leave tomorrow open?',
+  'What time does my shift start and can we leave tomorrow open?']) {
+  test('PR #6 re-review: a side question keeps the coordinated change of mind after five: ' + words, async t => {
+    const p = await call(t);
+    const original = await agreeFive(p);
+    const reply = await p.turn(words);
+    assert.match(reply, /^I don’t have the shift start time here\. .*tomorrow.*open/i);
+    const kept = await p.keep('Tomorrow is open.');
+    const utterance = kept.evidence.find(e => e.type === 'caller.utterance' && e.text === words);
+    assert.ok(kept.decision?.outcome === 'deferred' && kept.decision.seq > original);
+    assert.equal(kept.decision.utteranceSeq, utterance?.seq);
+  });
+}
+
+test('PR #6 re-review: a side question about the shift’s start and end keeps five', async t => {
+  const p = await call(t);
+  const original = await agreeFive(p);
+  assert.match(await p.turn('What time does my shift start and end?'), /don.t have the shift start time/i);
+  const kept = await p.keep(fiveRecap);
+  assert.equal(kept.decision?.seq, original);
+});
