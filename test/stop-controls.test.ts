@@ -307,3 +307,155 @@ for (const stage of ['opening', 'checkpoint'] as const) {
     });
   }
 }
+
+// Re-review of 3df4a16: the second term of a comparison (“between pause and I’m done”) is asked about, not said.
+// The paired refusal without a comparison, “Can you explain how to pause and I don’t want to continue”, still ends
+// the call in the PR #7 review cases above.
+
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const words of ['What’s the difference between pause and I’m done?', 'What’s the difference between pause and goodbye?',
+    'Can you explain the difference between pause and stop the call?']) {
+    test(`3df4a16 re-review: a question comparing a control with an exit phrase is explained and keeps the call open: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await explainedThenStopped(p, words);
+    });
+  }
+  // Once the comparison has both terms, an explicit request that follows it still ends the call.
+  for (const words of ['What’s the difference between pause and stop, and please end the call?',
+    'What’s the difference between pause and stop and please end the call?',
+    'What’s the difference between pause, rewind, and stop and I don’t want to continue']) {
+    test(`3df4a16 re-review: a stop request after a completed comparison ends the call once: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await p.stop(words);
+      assert.equal(p.kept.length, 0);
+    });
+  }
+}
+
+// Re-review of 84f2d8c: “between” waits for a second term only after a single term. A pair or set (“the two
+// controls”, “them”) or an interval (“between turns”) is already complete, “but” never joins a second term, and an
+// explicit request is never one. After it, the request or refusal ends the call.
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const words of ['Can you explain the difference between the two controls and please stop the call?',
+    'How long is the pause between turns but please stop the call now.',
+    'What’s the difference between the two controls and I don’t want to continue',
+    'What’s the difference between pause and please end the call?',
+    'How long is the pause between turns and I don’t want to continue']) {
+    test(`84f2d8c re-review: an exit after a complete comparison ends the call once: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await p.stop(words);
+      assert.equal(p.kept.length, 0);
+    });
+  }
+  // A single first term, with or without “the”, still takes the words after “and” as its second term.
+  for (const words of ['What’s the difference between the pause and I’m done?', 'Can you explain the difference between the two controls?',
+    'How long is the pause between turns?']) {
+    test(`84f2d8c re-review: a comparison question is explained and keeps the call open: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await explainedThenStopped(p, words);
+    });
+  }
+}
+
+// Re-review of 06ae827: a set that names its members (“the two phrases pause and I’m done”) is not yet a complete
+// comparison, and an exit phrase named as the second term (“and I need to go”) is asked about, not said. The same words
+// end the call on their own, are explained when asked about, and a separate request after the question still ends it.
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const words of ['What’s the difference between the two phrases pause and I’m done?',
+    'What’s the difference between the phrases pause and I need to go?',
+    'What’s the difference between the two phrases, pause and I’m done?']) {
+    test(`06ae827 re-review: a question naming an exit phrase is explained and keeps the call open: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await explainedThenStopped(p, words);
+    });
+  }
+  test(`06ae827 re-review: “I need to go” on its own ends the call once: ${stage}`, async t => {
+    const p = await call(t);
+    if (stage === 'checkpoint') await p.checkpoint();
+    await p.stop('I need to go.');
+    assert.equal(p.kept.length, 0);
+  });
+  test(`06ae827 re-review: asking what “I need to go” means is explained and keeps the call open: ${stage}`, async t => {
+    const p = await call(t);
+    if (stage === 'checkpoint') await p.checkpoint();
+    const frames = p.frames.length;
+    await explainedThenStopped(p, 'What does “I need to go” mean?');
+    const heard = p.frames.slice(frames).filter(f => f.type === 'text').map(f => f.token).join('');
+    assert.match(heard, /Other ways of saying you want to leave, like that one, end it too\./);
+  });
+  test(`06ae827 re-review: a separate request to stop after asking what “I need to go” means ends the call once: ${stage}`, async t => {
+    const p = await call(t);
+    if (stage === 'checkpoint') await p.checkpoint();
+    await p.stop('Can you explain what “I need to go” means, and please stop the call?');
+    assert.equal(p.kept.length, 0);
+  });
+}
+
+// Re-review of 0f46c17: after “the two phrases,” only an actual pair (“pause and I’m done”) names the members being
+// compared. A standalone request after the comma (“just stop the call”, “actually I need to go”) ends the call.
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const words of ['What’s the difference between the two phrases, just stop the call.',
+    'Can you explain the difference between the two phrases, actually I need to go.',
+    'What’s the difference between the two phrases, I need to go.']) {
+    test(`0f46c17 re-review: a request after “the two phrases,” ends the call once: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await p.stop(words);
+      assert.equal(p.kept.length, 0);
+    });
+  }
+  test(`0f46c17 re-review: a pair named after “the two phrases,” is explained and keeps the call open: ${stage}`, async t => {
+    const p = await call(t);
+    if (stage === 'checkpoint') await p.checkpoint();
+    await explainedThenStopped(p, 'Can you explain the difference between the two phrases, pause and I need to go?');
+  });
+}
+
+// Re-review of 3ec7a91: a transcript comma can fall inside a spoken pair (“stop, and pause”), and “just a moment” can
+// be the name of a pause request. The paired exit “…the two phrases, just stop the call.” above still ends the call once.
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const words of ['Can you explain the difference between the two words, stop and pause?',
+    'Can you explain the difference between the two words, stop, and pause?',
+    'What’s the difference between the two phrases, just a moment and I’m done?']) {
+    test(`3ec7a91 re-review: a pair named after the comma is explained and keeps the call open: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await explainedThenStopped(p, words);
+    });
+  }
+  test(`3ec7a91 re-review: a request as the second item of the pair ends the call once: ${stage}`, async t => {
+    const p = await call(t);
+    if (stage === 'checkpoint') await p.checkpoint();
+    await p.stop('What’s the difference between the two phrases, pause and just stop the call.');
+    assert.equal(p.kept.length, 0);
+  });
+}
+
+// Re-review of 98c3f87: a pair named after the comma completes the comparison, so an explicit exit after it ends the
+// call. Each completed comparison alone is explained without an end frame; followed by an exit, it ends the call once.
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const [set, first, second] of [['words', 'stop', 'pause'], ['phrases', 'just a moment', 'I’m done'],
+    ['phrases', 'pause', 'I need to go']] as const) {
+    for (const comma of ['', ','] as const) {
+      const question = `Can you explain the difference between the two ${set}, ${first}${comma} and ${second}`;
+      test(`98c3f87 re-review: a completed comparison alone is explained and keeps the call open: ${stage}, ${question}?`, async t => {
+        const p = await call(t);
+        if (stage === 'checkpoint') await p.checkpoint();
+        await explainedThenStopped(p, question + '?');
+      });
+      for (const exit of [', and please end the call now?', ', and I need to go.']) {
+        test(`98c3f87 re-review: an exit after a completed comparison ends the call once: ${stage}, ${question}${exit}`, async t => {
+          const p = await call(t);
+          if (stage === 'checkpoint') await p.checkpoint();
+          await p.stop(question + exit);
+          assert.equal(p.kept.length, 0);
+        });
+      }
+    }
+  }
+}
