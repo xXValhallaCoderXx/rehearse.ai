@@ -69,9 +69,17 @@ const plannedCharacter = /\b(?:morgan|supervisor|boss)\b/i;
 const plannedPractice = String.raw`(?:morgan|(?:my|the|your) (?:shift )?(?:supervisor|boss)|calling in sick|the sick (?:call|one)|the (?:planned|prepared) (?:one|practice|call))`;
 const switchTarget = String.raw`(?:morgan|switch|change|supervisor|boss|planned|prepared|sick call)`;
 
-/** “Don’t switch to Morgan yet”, “stay with the librarian”: the student keeps the practice they are in. */
+// A clause that negates or defers what it names: “I’m not ready to call Morgan yet”, “I can’t call Morgan yet”,
+// “Morgan later”. A clause of its own, such as the “no” in “Actually no, let’s do the sick call”, negates nothing else.
+const negated = /\b(?:not|never|cannot|yet|later)\b|n't\b/;
+const clauses = (words: string) => words.split(/[,.;:!?]+|\b(?:but|and then)\b/).map(clause => clause.trim()).filter(Boolean);
+const switchClause = new RegExp(String.raw`\b${switchTarget}`);
+const choiceClause = new RegExp(String.raw`\b(?:start|do|try|go back to|back to|switch to|move on to|practi[cs]e|call|talk to)\b.*\b${plannedPractice}\b`);
+
+/** “Don’t switch to Morgan yet”, “I can’t call Morgan yet”, “stay with the librarian”: the student keeps their practice. */
 export function declinesSwitch(words: string) {
-  return new RegExp(String.raw`\b(?:stay|keep (?:going|practi[cs]ing|playing)) (?:with|as)\b|\b(?:don't|do not|not yet|not now|later)\b.*\b${switchTarget}|\b${switchTarget}\b.*\b(?:not yet|not now|later)\b`).test(words);
+  return /\b(?:stay|keep (?:going|practi[cs]ing|playing)) (?:with|as)\b/.test(words) ||
+    clauses(words).some(clause => negated.test(clause) && switchClause.test(clause));
 }
 
 /**
@@ -80,7 +88,7 @@ export function declinesSwitch(words: string) {
  */
 export function wantsPlannedPractice(words: string) {
   if (declinesSwitch(words) || /^(?:what|how|which|why|who|where|when|should i|do i|did i)\b/.test(words)) return false;
-  return new RegExp(String.raw`\b(?:start|do|try|go back to|back to|switch to|move on to|practi[cs]e|call|talk to)\b.*\b${plannedPractice}\b`).test(words);
+  return clauses(words).some(clause => !negated.test(clause) && choiceClause.test(clause));
 }
 
 /** “Hi Morgan, it’s me”: the student has begun the planned call in their own words. */

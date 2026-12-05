@@ -59,6 +59,25 @@ for (const [proposed, line] of [
   });
 }
 
+// Review of 4168ea8: a refusal that names Morgan was read as a choice, and Morgan’s scene started.
+for (const refusal of ['I’m not ready to call Morgan yet.', 'I can’t call Morgan yet.']) {
+  test(`a refusal keeps the librarian, and “Call Morgan.” then starts Morgan once: “${refusal}”`, async t => {
+    const p = await candidate(t, [...librarian, '[role: librarian] That’s fine. Which book is it?']);
+    await roleplay(p);
+    const asked = p.turns.length;
+    const reply = await p.reply(refusal);
+    assert.equal(reply, 'That’s fine. Which book is it?');
+    assert.equal(openings(p), 0);
+    assert.equal(p.turns.length, asked + 1);
+    assert.deepEqual([p.lastPlanned().speaker, p.lastPlanned().role], ['role', 'the librarian']);
+    p.played(reply);
+    // The affirmative choice is the application’s, so the model is not asked again.
+    assert.equal(await p.reply('Call Morgan.'), morganOpening);
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 1);
+  });
+}
+
 test('“Now I want to do the planned practice with Morgan” enters Morgan’s scene once, and the kept decision cites the heard offer', async t => {
   const p = await candidate(t, librarian);
   await roleplay(p);
