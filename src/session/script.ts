@@ -53,6 +53,14 @@ const pauseAfterStop = /\bstop\s*[,—–-]?\s*(?:just )?(?:(?:(?:for|give me|i 
 const politeCondition = /^\s*(?:(?:okay|ok|actually|sorry|so)[, ]+)?if (?:you (?:don't|do not|wouldn't|would not) mind|(?:that's|that is|it's|it is) (?:ok(?:ay)?|alright|all right|fine)(?: with you)?|possible|you (?:can|could|would|please)(?![\w'])|it's not too much trouble)\b[, ]*/;
 // A question about the controls (“what's the difference between pause and stop?”) asks for information.
 const infoQuestion = /^\s*(?:(?:okay|ok|actually|sorry|so|um+|uh+|wait)[, ]+)*(?:what|which|how(?! about)|why(?! (?:don't|do not) (?:we|i)| not)|where|who)\b/;
+const controlName = /(?:stop(?! by\b)|pause|rewind|try again|start over|thinking time|extra time|controls?|commands?)/;
+const controlsLead = /^(?:(?:okay|ok|sorry|so|coach|um+|uh+)[, ]+)*(?:what|which|how|(?:can|could) you (?:explain|tell me)|explain|if i say|(?:should|do|can) i say)\b/;
+const mentionsControl = new RegExp(`\\b${controlName.source}\\b`);
+/** The coach answers this as a question about the call controls (“can you explain pause and stop?”). */
+const asksAboutControls = (words: string) => controlsLead.test(words) && mentionsControl.test(words);
+// A list of controls (“pause, rewind, and stop”) continues the question that names them.
+const endsWithControl = new RegExp(`\\b${controlName.source}$`);
+const controlList = new RegExp(`^(?:(?:and|or) )?(?:the )?${controlName.source}(?: (?:and|or) (?:the )?${controlName.source})*$`);
 
 function exitIntent(words: string) {
   let stop: boolean | undefined;
@@ -64,10 +72,15 @@ function exitIntent(words: string) {
       stop ??= false;
       continue;
     }
-    if (infoQuestion.test(sentence)) {
-      // The question runs to the next comma or dash. A separate request can follow it.
+    // Help comes before exit. A question the coach answers about the controls never ends the call.
+    if (infoQuestion.test(sentence) || asksAboutControls(sentence.trim())) {
+      // The question runs to the next comma or dash, through any list of the controls it names.
+      // A separate request can follow it.
       stop ??= false;
-      sentence = sentence.split(/\s*[,—–]+\s*/).slice(1).join(', ');
+      const parts = sentence.split(/\s*[,—–]+\s*/);
+      let end = 1;
+      if (endsWithControl.test(parts[0].trim())) while (end < parts.length && controlList.test(parts[end].trim())) end++;
+      sentence = parts.slice(end).join(', ');
       if (!sentence.trim()) continue;
     }
     const clauses = sentence.replace(pauseAfterStop, () => { stop ??= false; return ' '; })
@@ -374,9 +387,7 @@ export function sideAnswer(s: string) {
 
 /** A question about the call controls gets the coach’s explanation. */
 export function controlsAnswer(s: string) {
-  const words = normalize(s);
-  const asks = /^(?:(?:okay|ok|sorry|so|coach|um+|uh+)[, ]+)*(?:what|which|how|(?:can|could) you (?:explain|tell me)|explain|if i say|(?:should|do|can) i say)\b/.test(words);
-  if (!asks || !/\b(?:stop(?! by\b)|pause|rewind|try again|start over|thinking time|extra time|controls?|commands?)\b/.test(words)) return;
+  if (!asksAboutControls(normalize(s))) return;
   return 'Coach here. Saying “give me a moment” pauses so you can think. Saying stop ends the practice call. ' +
     'You can also say repeat, ask for extra thinking time, or say try again.';
 }

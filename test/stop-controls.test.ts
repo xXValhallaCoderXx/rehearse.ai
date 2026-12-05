@@ -244,3 +244,29 @@ for (const stage of ['opening', 'checkpoint'] as const) {
     await p.stop('Please stop the call.');
   });
 }
+
+// PR #6 re-review, blocker 3: questions about the controls are help, not exits.
+
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const words of ['Can you explain the difference between pause and stop?', 'What is the difference between pause, rewind, and stop?']) {
+    test(`PR #6 re-review: a question comparing controls is explained and keeps the call open: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      const before = p.events.length;
+      const frames = p.frames.length;
+      p.say(words);
+      p.played('Marker after ' + words);
+      await until(() => p.events.some(e => e.type === 'session.ended' ||
+        (e.type === 'playback.reported' && e.playedText === 'Marker after ' + words)));
+      assert.ok(!p.events.some(e => e.type === 'session.ended'), 'The help question ended the call');
+      assert.ok(!p.events.slice(before).some(e => e.type === 'session.close'));
+      // The caller hears the explanation before deciding to leave.
+      await until(() => p.frames.slice(frames).some(f => f.type === 'text' && f.last));
+      assert.ok(!p.frames.slice(frames).some(f => f.type === 'end'));
+      const heard = p.frames.slice(frames).filter(f => f.type === 'text').map(f => f.token).join('');
+      assert.match(heard, /^Coach here\. Saying “give me a moment” pauses so you can think\. Saying stop ends the practice call\./);
+      await p.stop('If you don’t mind, please stop the call.');
+      assert.equal(p.kept.length, 0);
+    });
+  }
+}
