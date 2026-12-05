@@ -6,6 +6,12 @@ export const greeting = 'I’m your practice coach. This is an AI rehearsal for 
 export const checkpointLine =
   'Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?';
 export const offer = { time: 'four o’clock', text: 'Could you check in at four o’clock?', throughText: 'Could you check in at four' };
+/** Alternative offer wordings that Relay can attribute separately from earlier replies. */
+export const freshOffers = [
+  { text: 'Would four o’clock work for your check-in?', throughText: 'Would four' },
+  { text: 'Can we plan on a call at four o’clock?', throughText: 'Can we plan on a call at four' },
+  { text: 'Does checking in at four o’clock work for you?', throughText: 'Does checking in at four' },
+];
 export const reflection = 'Coach here. What did you and Morgan decide? You can keep this ending or try again.';
 export const clarify = 'Would you like to choose a check-in time, or leave tomorrow open?';
 const openExplanation = 'Leaving tomorrow open would mean deciding about the shift later, without setting a check-in time now.';
@@ -37,20 +43,32 @@ export function acceptance(time: string, alreadySent: (text: string) => boolean)
 export const normalize = (words: string) => words.toLowerCase().replace(/[’‘]/g, "'").trim();
 const sessionNoun = /(?:the |this |our |my )?(?:(?:practice|rehearsal|phone) )?(?:call|practice|rehearsal|session|exercise|conversation|role[- ]?play)/;
 const sessionTarget = new RegExp(`(?:${sessionNoun.source}|this|it)`);
-const requestTo = /^(?:(?:please|just|coach|morgan|i think|(?:can|could|may) (?:we|i|you)|would you|shall we|let's|let us|i (?:wanna|(?:want|need|have) to)|i(?:'ve| have) got to|i(?:'d| would) (?:like|prefer) to|i(?:'d| would) rather|i(?:'m| am) (?:ready|going) to)\s+)*/;
+const requestTo = /^(?:(?:please|just|coach|morgan|i think|(?:can|could|may) (?:we|i|you)|would you|shall we|let's|let us|i (?:wanna|(?:want|need|have) to)|i(?:'ve| have) got to|i(?:'d| would) (?:like|prefer) to|i(?:'d| would) rather|i(?:'m| am) (?:ready|going) to|is it (?:ok(?:ay)?|alright|all right|fine) if (?:i|we)|(?:do|would) you mind if (?:i|we)|why (?:don't|do not) (?:we|i)|why not)\s+)*/;
 const exitAction = new RegExp(`^(?:(?:stop|quit|finish|exit|end)(?: (?:${sessionTarget.source}|practicing|rehearsing|doing this))?|leave ${sessionNoun.source}|(?:cancel|close) ${sessionTarget.source}|hang up(?: (?:on )?(?:the phone|${sessionTarget.source}))?|wrap (?:this up|it up|up)|call it (?:a day|quits))$`);
 const declineToContinue = new RegExp(`^i(?:(?: don't| do not| no longer) (?:want|wish) to|(?:'d| would) (?:rather not|prefer not to)| can't| cannot) (?:(?:continue|keep going|go on|carry on|keep (?:practicing|doing this)|practice)(?: (?:with )?${sessionTarget.source})?(?: (?:any ?more|any longer))?|do this (?:any ?more|any longer))$`);
 const finished = new RegExp(`^(?:(?:i'm|i am|we're|we are) (?:all )?(?:done|finished)(?: (?:with )?${sessionTarget.source})?|(?:(?:that's|that is) enough|(?:i've|i have) had enough)(?: (?:of )?${sessionTarget.source})?|i (?:need|have) to go|(?:i'm|i am) hanging up|no more|goodbye|bye)$`);
 const pauseAfterStop = /\bstop\s*[,—–-]?\s*(?:just )?(?:(?:(?:for|give me|i need) )?(?:a|one) (?:moment|sec(?:ond)?|minute)\b|(?:and |so )?(?:let me|i (?:can|need to)) (?:think|catch my breath)\b)/;
 
+// “If you don’t mind” softens a request. It does not make the request hypothetical.
+const politeCondition = /^\s*(?:(?:okay|ok|actually|sorry|so)[, ]+)?if (?:you (?:don't|do not|wouldn't|would not) mind|(?:that's|that is|it's|it is) (?:ok(?:ay)?|alright|all right|fine)(?: with you)?|possible|you (?:can|could|would|please)(?![\w'])|it's not too much trouble)\b[, ]*/;
+// A question about the controls (“what's the difference between pause and stop?”) asks for information.
+const infoQuestion = /^\s*(?:(?:okay|ok|actually|sorry|so|um+|uh+|wait)[, ]+)*(?:what|which|how(?! about)|why(?! (?:don't|do not) (?:we|i)| not)|where|who)\b/;
+
 function exitIntent(words: string) {
   let stop: boolean | undefined;
   const sentences = normalize(words).replace(/\.{2,}|…/g, ' ').replace(/\s+/g, ' ').split(/[.!?;]+/);
-  for (const sentence of sentences) {
+  for (let sentence of sentences) {
+    sentence = sentence.replace(politeCondition, '');
     // A hypothetical instruction or a request for thinking time can contain a bare “stop.”
     if (/^\s*(?:(?:okay|actually|sorry)[, ]+)?(?:if|when|what if|suppose|let's say)\b/.test(sentence)) {
       stop ??= false;
       continue;
+    }
+    if (infoQuestion.test(sentence)) {
+      // The question runs to the next comma or dash. A separate request can follow it.
+      stop ??= false;
+      sentence = sentence.split(/\s*[,—–]+\s*/).slice(1).join(', ');
+      if (!sentence.trim()) continue;
     }
     const clauses = sentence.replace(pauseAfterStop, () => { stop ??= false; return ' '; })
       .replace(/\b(don't|do not|never)\s*[,—–-]\s*/g, '$1 ')
@@ -352,6 +370,30 @@ export function sideAnswer(s: string) {
     if (words.includes("doctor's note")) return 'I don’t have a policy on doctor’s notes here.';
     return 'In this rehearsal, you can simply tell me you’re unwell and can’t come in.';
   }
+}
+
+/** A question about the call controls gets the coach’s explanation. */
+export function controlsAnswer(s: string) {
+  const words = normalize(s);
+  const asks = /^(?:(?:okay|ok|sorry|so|coach|um+|uh+)[, ]+)*(?:what|which|how|(?:can|could) you (?:explain|tell me)|explain|if i say|(?:should|do|can) i say)\b/.test(words);
+  if (!asks || !/\b(?:stop(?! by\b)|pause|rewind|try again|start over|thinking time|extra time|controls?|commands?)\b/.test(words)) return;
+  return 'Coach here. Saying “give me a moment” pauses so you can think. Saying stop ends the practice call. ' +
+    'You can also say repeat, ask for extra thinking time, or say try again.';
+}
+
+const filler = /^(?:(?:okay|ok|thanks|thank you|so|well|and|actually|hmm+|um+|uh+|right|i see|got it)[,.!?… ]*)*$/;
+/** Answer each grounded side question and keep the learner’s other words for the scene. */
+export function sideQuestions(s: string) {
+  const answers: string[] = [];
+  const rest: string[] = [];
+  for (const piece of normalize(s).split(/(?<=[.!?;])\s+|,?\s+(?=(?:actually|on second thought|scratch that|anyway)\b)/)) {
+    const answer = sideAnswer(piece);
+    if (answer) { if (!answers.includes(answer)) answers.push(answer); }
+    else rest.push(piece);
+  }
+  if (!answers.length) return { answer: '', rest: s };
+  const remaining = rest.join(' ').trim();
+  return { answer: answers.join(' '), rest: filler.test(remaining) ? '' : remaining };
 }
 
 export function sideQuestion(s: string) {

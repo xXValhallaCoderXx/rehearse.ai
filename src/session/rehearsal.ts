@@ -51,6 +51,8 @@ export class Rehearsal {
   #proposal?: TimeProposal & { seq: number };
   #decision?: Decision & { seq: number };
   #question?: PendingQuestion;
+  /** Played words through the offered time in the reply that asks the pending offer. */
+  #offerThrough?: string;
   #helpQuestion?: PendingQuestion;
   #explainedOption?: 'open' | 'time';
   #acceptingReply?: Speech;
@@ -103,7 +105,7 @@ export class Rehearsal {
     return speech;
   }
 
-  #say(speaker: Speech['speaker'], text: string, details: Partial<Pick<Speech, 'accepts' | 'recap' | 'coachAfter'>> = {}) {
+  #say(speaker: Speech['speaker'], text: string, details: Partial<Pick<Speech, 'accepts' | 'recap' | 'coachAfter' | 'returnTo'>> = {}) {
     const speech = this.#new(speaker);
     Object.assign(speech, details, { text });
     this.planned(speech, text);
@@ -111,11 +113,12 @@ export class Rehearsal {
     return speech;
   }
 
-  #setQuestion(question: PendingQuestion) {
+  #setQuestion(question: PendingQuestion, offerThrough?: string) {
     // Coach help temporarily takes the floor. Morgan’s question keeps its original evidence.
     if (question.expects === 'help') this.#helpQuestion = question;
     else {
       this.#question = question;
+      this.#offerThrough = offerThrough;
       this.#helpQuestion = undefined;
     }
     this.#record({ type: 'question.asked', ...question });
@@ -160,11 +163,7 @@ export class Rehearsal {
   #offer(prefix = '', distinguish = false) {
     let wording = script.offer;
     if (distinguish) {
-      const fresh = [
-        { text: 'Would four o’clock work for your check-in?', throughText: 'Would four' },
-        { text: 'Can we plan on a call at four o’clock?', throughText: 'Can we plan on a call at four' },
-        { text: 'Does checking in at four o’clock work for you?', throughText: 'Does checking in at four' },
-      ].find(line => !this.#output.alreadySent(line.throughText));
+      const fresh = script.freshOffers.find(line => !this.#output.alreadySent(line.throughText));
       if (!fresh) {
         this.#proposal = undefined;
         return this.#ask('morgan', 'time', 'What time would work for you?', prefix);
@@ -176,7 +175,18 @@ export class Rehearsal {
     const proposal = this.#propose({ by: 'morgan', time, throughText: prefix + throughText, replyId: speech.ref.replyId });
     speech.basis = this.#basis;
     this.planned(speech, prefix + text);
-    this.#setQuestion({ speaker: 'morgan', expects: 'offer', text, replyId: speech.ref.replyId, proposalSeq: proposal.seq });
+    this.#setQuestion({ speaker: 'morgan', expects: 'offer', text, replyId: speech.ref.replyId, proposalSeq: proposal.seq }, prefix + throughText);
+    this.#output.speak(speech);
+  }
+
+  /** Resume a heard offer after a detour in words Relay can attribute. Its playback must be heard again. */
+  #resumeOffer(question: PendingQuestion, prefix: string) {
+    const wording = [script.offer, ...script.freshOffers].find(line => !this.#output.alreadySent(prefix + line.throughText));
+    if (!wording) return this.#offer(prefix, true);
+    const speech = this.#new('morgan');
+    this.planned(speech, prefix + wording.text);
+    this.#setQuestion({ speaker: 'morgan', expects: 'offer', text: wording.text, replyId: speech.ref.replyId,
+      proposalSeq: question.proposalSeq }, prefix + wording.throughText);
     this.#output.speak(speech);
   }
 
@@ -203,8 +213,9 @@ export class Rehearsal {
     const proposal = this.#proposal;
     if (!this.#kept && !this.#decision && proposal) {
       const question = this.#question;
-      if (proposal.by === 'morgan' && question?.proposalSeq === proposal.seq && question.playbackSeq === undefined &&
-          proposal.replyId === speech.ref.replyId && report.playedText.startsWith(proposal.throughText)) {
+      if (proposal.by === 'morgan' && question?.expects === 'offer' && question.proposalSeq === proposal.seq &&
+          question.playbackSeq === undefined && question.replyId === speech.ref.replyId && this.#offerThrough &&
+          report.playedText.startsWith(this.#offerThrough)) {
         question.playbackSeq = seq;
         this.#record({ type: 'question.heard', replyId: speech.ref.replyId, proposalSeq: proposal.seq, playbackSeq: seq });
       }
@@ -224,7 +235,7 @@ export class Rehearsal {
         this.#ask('coach', 'reflection', script.reflection);
       });
     } else if (speech.returnTo && this.#question === speech.returnTo && !this.#held && !this.#kept) {
-      this.#repeatQuestion('', true);
+      this.#repeatQuestion('', true, true);
     }
   }
 
@@ -242,7 +253,11 @@ export class Rehearsal {
     this.#ask('morgan', 'availability', this.#checkpoint.text);
   }
 
-  #repeatQuestion(prefix = '', distinguish = false) {
+  /**
+   * A literal repeat keeps the offer’s playback evidence. Resuming after a detour (a side answer,
+   * coach help or an unrelated remark) needs the restated offer to be heard before a bare assent counts.
+   */
+  #repeatQuestion(prefix = '', distinguish = false, resume = false) {
     const question = this.#question;
     if (!question) {
       if (this.#decision) return this.#ask('coach', 'reflection', script.reflection, prefix);
@@ -250,11 +265,19 @@ export class Rehearsal {
       return this.#ask('morgan', 'choice', script.clarify, prefix);
     }
     if (question.expects === 'offer') {
+      if (this.#resumedUnheard(question) || (question.playbackSeq && resume)) return this.#resumeOffer(question, prefix);
       if (!question.playbackSeq) return this.#offer(prefix, distinguish);
       return this.#ask(question.speaker, 'offer', question.text, prefix,
         { proposalSeq: question.proposalSeq, playbackSeq: question.playbackSeq });
     }
     this.#ask(question.speaker, question.expects, question.text, prefix);
+  }
+
+  /** Morgan restated an offer she made earlier, and no playback of the restatement reached the time. */
+  #resumedUnheard(question?: PendingQuestion) {
+    const proposal = this.#proposal;
+    return question?.expects === 'offer' && question.playbackSeq === undefined && proposal?.by === 'morgan' &&
+      question.proposalSeq === proposal.seq && question.replyId !== proposal.replyId;
   }
 
   #repeat() {
@@ -328,7 +351,15 @@ export class Rehearsal {
     this.#detours = Math.min(2, this.#detours + 1);
     if (this.#detours === 2) return this.#help(prefix);
     if (clarify) return this.#ask('morgan', 'choice', script.clarify, prefix);
-    return this.#repeatQuestion(prefix, true);
+    return this.#repeatQuestion(prefix, true, true);
+  }
+
+  /** With an ending chosen and no question pending, a detour reply hands back to the coach. */
+  get #coachAfterDetour() { return !!this.#decision && !this.#question; }
+
+  #controls(text: string) {
+    if (this.#phase === 'intro') return this.#ask('coach', 'start', text + ' Would you like an example, or are you ready to start with Morgan?');
+    this.#say('coach', text, { returnTo: this.#question, coachAfter: this.#coachAfterDetour });
   }
 
   caller(raw: string) {
@@ -379,6 +410,8 @@ export class Rehearsal {
     }
     this.#fragment = '';
     const seq = this.#utterance(callerText, changes);
+    const controls = script.controlsAnswer(s);
+    if (controls) return this.#controls(controls);
     if (this.#phase === 'intro' || this.#phase === 'absence') {
       if (script.isAbsence(s)) {
         this.#dialogue.push({ role: 'user', content: callerText });
@@ -405,22 +438,26 @@ export class Rehearsal {
     const explainedOption = this.#explainedOption;
     this.#explainedOption = undefined;
     if (script.helpRequested(s)) return this.#example();
-    const sideAnswer = script.sideAnswer(s);
-    if (sideAnswer) return this.#recover(false, sideAnswer + ' ');
-    const turn = script.sceneTurn(s, {
+    // Answer a grounded side question, then apply any choice the learner made in the same turn.
+    const side = script.sideQuestions(s);
+    if (side.answer && !side.rest) return this.#recover(false, side.answer + ' ');
+    const turn = script.sceneTurn(side.rest, {
       expectsAvailability: pending?.expects === 'availability',
       expectsTime: pending?.expects === 'time' || pending?.expects === 'offer' || pending?.expects === 'choice',
       decisionMade: !!this.#decision, explainedOption,
     });
     const { choice, readBack, explanation } = turn;
     this.#explainedOption = turn.explainedOption;
-    const prefix = explanation ? explanation + ' ' : '';
+    const prefix = (side.answer ? side.answer + ' ' : '') + (explanation ? explanation + ' ' : '');
     const readDecision = () => this.#say('morgan', prefix + script.readback(this.#decision), { coachAfter: !!this.#decision });
-    if (choice.kind === 'assent' && this.#helpQuestion) return this.#repeatQuestion('', true);
+    if (side.answer && choice.kind === 'other' && !readBack && !explanation) return this.#recover(false, prefix);
+    if (choice.kind === 'assent' && this.#helpQuestion) return this.#repeatQuestion(prefix, true, true);
+    // “Okay” after a detour can acknowledge the detour. Morgan asks again until the restated offer is heard.
+    if (choice.kind === 'assent' && this.#resumedUnheard(pending)) return this.#repeatQuestion(prefix, true, true);
     if (choice.kind === 'readback' || (choice.kind === 'askTime' && this.#decision)) return readDecision();
     if (choice.kind === 'defer') {
       this.#decide({ outcome: 'deferred', utteranceSeq: seq });
-      if (readBack || explanation) return readDecision();
+      if (readBack || prefix) return readDecision();
       return this.#answer(callerText, 'Acknowledge that tomorrow was left open, without offering another time.', true);
     }
     if (choice.kind === 'askTime' || choice.kind === 'changeTime') {
@@ -449,12 +486,12 @@ export class Rehearsal {
       if (pending?.expects === 'availability' && !this.#decision) { this.#detours = 0; return this.#offer(prefix); }
       if (heardOffer) {
         this.#decide({ outcome: 'agreed', time: proposal.time, proposalSeq: proposal.seq, playbackSeq, utteranceSeq: seq });
-        if (readBack || explanation) return readDecision();
+        if (readBack || prefix) return readDecision();
         return this.#answer(callerText, 'Briefly acknowledge the agreed time.', true);
       }
       if (pending?.expects === 'offer' && proposal?.by === 'morgan' &&
           this.#output.alreadySent(proposal.throughText, proposal.replyId)) {
-        return this.#offer(script.readback() + ' ', true);
+        return this.#offer(prefix + script.readback() + ' ', true);
       }
       return readDecision();
     }
@@ -472,10 +509,11 @@ export class Rehearsal {
       return readBack ? readDecision() : this.#recover(!this.#decision, prefix);
     }
     if (readBack) return readDecision();
-    if (explanation) return this.#say('morgan', explanation);
+    if (explanation) return this.#say('morgan', explanation, { coachAfter: this.#coachAfterDetour });
     if (continuing || script.sideQuestion(s) || /^(?:hello|can you hear me|are you (?:still )?there)[?.! ]*$/.test(s)) {
       if (++this.#detours > 2) return this.#help();
-      return this.#answer(callerText, 'Answer briefly using only the known scene facts. If a detail is unknown, say so. The application will ask the pending question again.', false, pending);
+      return this.#answer(callerText, 'Answer briefly using only the known scene facts. If a detail is unknown, say so. The application will ask the pending question again.',
+        this.#coachAfterDetour, pending);
     }
     if (this.#decision) {
       if (++this.#detours > 1) return this.#help();

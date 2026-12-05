@@ -13,7 +13,8 @@ async function call(t: TestContext) {
   const kept: KeptEnding[] = [];
   const coachQueue: (() => void)[] = [];
   const h = await harness(t, async function* (turn) {
-    const answer = turn.callerText.includes('shift start') ? 'I don’t have tomorrow’s start time.' :
+    const answer = turn.callerText.includes('role') ? 'I’m your shift supervisor.' :
+      turn.callerText.includes('shift start') ? 'I don’t have tomorrow’s start time.' :
       turn.sceneFacts.includes('left tomorrow open') ? 'We can leave it open.' :
       turn.sceneFacts.includes('We agreed to') ? 'That works for our check-in.' : 'I’m your shift supervisor.';
     yield { ...turn.ref, text: answer, last: true };
@@ -60,7 +61,7 @@ async function call(t: TestContext) {
   assert.equal(await nextText(0), greeting);
   assert.equal(await turn('I’m sick and can’t come in today.'), checkpointLine);
   await play(checkpointLine);
-  return { ...h, ...client, turn, play, askCoach, keep, coachQueue };
+  return { ...h, ...client, turn, play, askCoach, keep, coachQueue, nextText };
 }
 type Call = Awaited<ReturnType<typeof call>>;
 
@@ -91,8 +92,10 @@ function verifyAgreement(kept: KeptEnding, time: string, words: string, played: 
     assert.ok(decision.utteranceSeq > decision.playbackSeq, 'The caller accepted after hearing Morgan’s offer');
     assert.ok(evidence.some(e => e.type === 'question.asked' && e.speaker === 'morgan' && e.expects === 'offer' &&
       e.proposalSeq === proposal.seq && e.replyId === proposal.replyId));
-    assert.ok(evidence.some(e => e.type === 'question.heard' && e.replyId === proposal.replyId &&
-      e.proposalSeq === proposal.seq && e.playbackSeq === decision.playbackSeq));
+    // The cited playback is of Morgan’s offer, or of her restatement of the same offer after a detour.
+    assert.ok(evidence.some(e => e.type === 'question.heard' && e.proposalSeq === proposal.seq &&
+      e.playbackSeq === decision.playbackSeq && evidence.some(q => q.type === 'question.asked' && q.speaker === 'morgan' &&
+        q.expects === 'offer' && q.proposalSeq === proposal.seq && q.replyId === e.replyId)));
   } else {
     assert.equal(decision.utteranceSeq, proposal.utteranceSeq);
     assert.ok(decision.playbackSeq > proposal.seq, 'Morgan accepted after the caller proposed a time');
@@ -428,3 +431,105 @@ test('an example or someone else’s fever does not report the caller absent', a
   assert.equal((await h.ended(end)).status, 200);
   assert.deepEqual(h.events.filter(e => e.type === 'session.ended').map(e => e.reason), ['stop']);
 });
+
+// Sign-off review of 7b8313d: blockers 1, 2 and 4.
+
+for (const [words, recap] of [
+  ['What time does tomorrow’s shift start? Actually, leave tomorrow open.', 'Tomorrow is open.'],
+  ['Actually, leave tomorrow open. What time does tomorrow’s shift start?', 'Tomorrow is open.'],
+  ['When does my shift start tomorrow, actually leave tomorrow open', 'Tomorrow is open.'],
+  ['What time does tomorrow’s shift begin? Actually, can we make it six instead?', 'You agreed to check in at six o’clock.'],
+] as const) {
+  test('a grounded side answer in the same turn still applies the learner’s final choice: ' + words, async t => {
+    const p = await call(t);
+    const original = await agreeFive(p);
+    const reply = await p.turn(words);
+    assert.match(reply, /don.t have the shift start time/i);
+    if (recap.includes('six')) {
+      assert.match(reply, /six/);
+      assert.ok(!p.events.some(e => e.type === 'decision.recorded' && e.seq > original));
+      await p.play(reply);
+    } else assert.match(reply, /tomorrow.*open/i);
+    const kept = await p.keep(recap);
+    assert.ok(kept.decision && kept.decision.seq > original);
+    if (kept.decision.outcome === 'agreed') verifyAgreement(kept, 'six o’clock', words, reply);
+  });
+}
+
+for (const route of ['grounded answer', 'model answer', 'coach help'] as const) {
+  test('a bare okay needs the resumed offer to be heard again after a detour: ' + route, async t => {
+    const p = await call(t);
+    const offer = await offerFour(p);
+    await p.play(offer);
+    let resumed: string;
+    if (route === 'grounded answer') {
+      resumed = await p.turn('What time does tomorrow’s shift start?');
+      assert.match(resumed, /^I don’t have the shift start time here\. .*four.*\?$/);
+      // Cut in after the answer and before Morgan’s question resumes.
+      p.interrupt('I don’t have the shift start time here.');
+    } else {
+      if (route === 'model answer') {
+        const answer = await p.turn('Who’s covering my shift today?');
+        const since = p.frames.length;
+        await p.play(answer);
+        resumed = await p.nextText(since);
+      } else {
+        await p.turn('My train is running late.');
+        const help = await p.turn('I left my bag on the train.');
+        assert.match(help, /example.*try again.*stop/i);
+        await p.play(help);
+        resumed = await p.turn('Okay.');
+      }
+      assert.match(resumed, /four.*\?/i);
+      assert.notEqual(resumed, offer);
+      p.interrupt(resumed.slice(0, resumed.search(/\bfour\b/)).trimEnd());
+    }
+    await until(() => p.events.some(e => e.type === 'playback.reported' && e.status === 'interrupted'));
+    const again = await p.turn('Okay.');
+    assert.ok(!p.events.some(e => e.type === 'decision.recorded'), 'Playback from before the detour cannot settle four');
+    assert.match(again, /four.*\?/i);
+    assert.equal(p.events.filter(e => e.type === 'time.proposed').length, 1, 'The pending offer is preserved');
+    await p.play(again);
+    const yes = 'Okay.';
+    await p.turn(yes);
+    const kept = await p.keep(fourRecap);
+    verifyAgreement(kept, 'four o’clock', yes, again);
+  });
+}
+
+test('an interrupted resumed offer with no further playback stays unconfirmed at keep', async t => {
+  const p = await call(t);
+  await p.play(await offerFour(p));
+  await p.turn('What time does tomorrow’s shift start?');
+  p.interrupt('I don’t have the shift start time here.');
+  await until(() => p.events.some(e => e.type === 'playback.reported' && e.status === 'interrupted'));
+  await p.turn('Okay.');
+  assert.equal((await p.keep(noTime)).decision, null);
+});
+
+for (const [ending, detour] of [
+  ['deferred', 'What is your role?'],
+  ['agreed', 'What is your role?'],
+  ['deferred', 'What’s the difference between pause and stop?'],
+] as const) {
+  test(`a detour after an interrupted acknowledgment still invites the learner to finish: ${ending}, ${detour}`, async t => {
+    const p = await call(t);
+    let acknowledgment: string;
+    if (ending === 'deferred') acknowledgment = await p.turn('Leave tomorrow open.');
+    else {
+      await p.play(await offerFour(p));
+      acknowledgment = await p.turn('Okay.');
+    }
+    assert.ok(p.events.some(e => e.type === 'decision.recorded' && e.outcome === ending));
+    p.interrupt(acknowledgment.split(' ')[0]);
+    await until(() => p.events.some(e => e.type === 'playback.reported' && e.status === 'interrupted'));
+    const answer = await p.turn(detour);
+    assert.match(answer, detour.includes('role') ? /supervisor/ : /stop ends the practice call/);
+    assert.equal(p.coachQueue.length, 0);
+    await p.play(answer);
+    await until(() => p.coachQueue.length === 1);
+    await p.askCoach();
+    const kept = await p.keep(ending === 'deferred' ? 'Tomorrow is open.' : fourRecap);
+    assert.equal(kept.decision?.outcome, ending);
+  });
+}

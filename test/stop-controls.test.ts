@@ -207,3 +207,40 @@ test('negation, hypothetical exits, narrower requests and a thinking pause keep 
   assert.ok(!p.events.some(e => e.type === 'decision.recorded' || e.type === 'attempt.kept'));
   await p.stop('Stop.');
 });
+
+// Sign-off review of 7b8313d: blocker 3.
+
+for (const words of ['If you don’t mind, please stop the call.', 'If it’s okay, I’d like to stop now.', 'If possible, end the call.',
+  'Is it okay if I stop now?', 'Do you mind if we end the call here?', 'Why don’t we stop here?']) {
+  test('a polite request to stop ends the call once at the opening: ' + words, async t => {
+    const p = await call(t);
+    await p.stop(words);
+    assert.equal(p.kept.length, 0);
+  });
+}
+
+for (const stage of ['opening', 'checkpoint'] as const) {
+  test('questions about the stop control are answered and keep the call open: ' + stage, async t => {
+    const p = await call(t);
+    if (stage === 'checkpoint') await p.checkpoint();
+    for (const words of ['What’s the difference between pause and stop?', 'What happens if I say stop?',
+      'How do I stop the call?', 'Which should I say, pause or stop?', 'If you can’t hear me, end the call.',
+      'If I say stop, does the call end?', 'Hold on, what time works for you?', 'Do you want me to stop by the office?']) {
+      const before = p.events.length;
+      p.say(words);
+      p.played('Marker after ' + words);
+      await until(() => p.events.some(e => e.type === 'session.ended' ||
+        (e.type === 'playback.reported' && e.playedText === 'Marker after ' + words)));
+      assert.ok(!p.events.some(e => e.type === 'session.ended'), words);
+      if (words.startsWith('Hold on')) {
+        const sent = p.events.slice(before).filter(e => e.type === 'speech.send').map(e => e.text).join('');
+        assert.doesNotMatch(sent, /ends the practice call/, 'A scene question is not about the controls');
+      }
+      if (words.startsWith('What’s the difference')) {
+        const sent = p.events.slice(before).filter(e => e.type === 'speech.send').map(e => e.text).join('');
+        assert.match(sent, /moment.*stop.*end/i, 'The coach explains pause and stop');
+      }
+    }
+    await p.stop('Please stop the call.');
+  });
+}
