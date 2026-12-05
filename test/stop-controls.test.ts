@@ -415,3 +415,23 @@ for (const stage of ['opening', 'checkpoint'] as const) {
     await explainedThenStopped(p, 'Can you explain the difference between the two phrases, pause and I need to go?');
   });
 }
+
+// Re-review of 3ec7a91: a transcript comma can fall inside a spoken pair (“stop, and pause”), and “just a moment” can
+// be the name of a pause request. The paired exit “…the two phrases, just stop the call.” above still ends the call once.
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const words of ['Can you explain the difference between the two words, stop and pause?',
+    'Can you explain the difference between the two words, stop, and pause?',
+    'What’s the difference between the two phrases, just a moment and I’m done?']) {
+    test(`3ec7a91 re-review: a pair named after the comma is explained and keeps the call open: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await explainedThenStopped(p, words);
+    });
+  }
+  test(`3ec7a91 re-review: a request as the second item of the pair ends the call once: ${stage}`, async t => {
+    const p = await call(t);
+    if (stage === 'checkpoint') await p.checkpoint();
+    await p.stop('What’s the difference between the two phrases, pause and just stop the call.');
+    assert.equal(p.kept.length, 0);
+  });
+}

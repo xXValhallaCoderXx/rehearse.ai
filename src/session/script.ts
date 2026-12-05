@@ -99,6 +99,12 @@ function opensComparison(asked: string) {
 }
 // A request addressed to the listener (“please stop the call”, “can you end it”) is never a compared phrase.
 const addressedRequest = (segment: string) => /^(?:please|(?:can|could|would|will) you)\b/.test(segment) || /\bplease$/.test(segment);
+// A phrase in a named pair. “Just” or “actually” opens a new clause (“…the two phrases, just stop the call”), unless the
+// words are themselves a pause request named as a phrase (“just a moment”).
+const pairMember = (segment: string) => !addressedRequest(segment) &&
+  (!/^(?:just|actually|okay|ok|so|sorry|now|well|anyway|i mean)\b/.test(segment) || holdRequested(segment));
+// The pair is joined by “and”, with or without a comma before it (“stop and pause”, “stop, and pause”).
+const pairJoin = (join?: string) => /^(?:[,—–]+\s*)?and$/.test(join ?? '');
 
 /**
  * The words after a question that form a separate request, or ''. The question runs through any list of
@@ -116,6 +122,8 @@ function afterQuestion(sentence: string) {
   let asked = parts[0];
   // “Between X” still needs its second term. A list of controls after it supplies one.
   let comparing = opensComparison(asked);
+  // True while the second phrase of a pair named after a comma is still to come.
+  let listing = false;
   for (let i = 2; i < parts.length; i += 2) {
     const segment = parts[i];
     if (endsWithControl.test(asked) && controlList.test(segment)) {
@@ -126,16 +134,16 @@ function afterQuestion(sentence: string) {
     // The words compared with a control are asked about, not said, so “I’m done”, “goodbye” or “I need to go” here is no
     // exit. Only a bare “and” joins the second term, and a request to the listener (“and please stop the call”) is never one.
     const explicitRequest = segment.replace(requestTo, '') !== segment || /\bplease$/.test(segment);
-    const namesPair = i + 2 < parts.length && parts[i + 1] === undefined && /^and$/.test(joins[i / 2]) &&
-      !/^(?:just|actually|okay|ok|so|sorry|now|well|anyway|i mean)\b/.test(segment) && !addressedRequest(segment);
+    const namesPair = i + 2 < parts.length && pairJoin(joins[i / 2]) && pairMember(segment) && pairMember(parts[i + 2]);
     if (!comparing && /^[,—–]+$/.test(joins[i / 2 - 1]) && phraseSet.test(comparedTerm(asked) ?? '') && namesPair) {
       asked += ', ' + segment;
-      comparing = true;
+      comparing = listing = true;
       continue;
     }
-    if (comparing && parts[i - 1] === undefined && /^(?:and)(?: then)?$/.test(joins[i / 2 - 1]) && !addressedRequest(segment)) {
+    if (listing ? pairJoin(joins[i / 2 - 1]) :
+        comparing && parts[i - 1] === undefined && /^(?:and)(?: then)?$/.test(joins[i / 2 - 1]) && !addressedRequest(segment)) {
       asked += ' and ' + segment;
-      comparing = false;
+      comparing = listing = false;
       continue;
     }
     const explicit = explicitRequest || (refusal(requestIn(segment)) && !condition.test(asked));
