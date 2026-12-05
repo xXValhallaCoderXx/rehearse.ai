@@ -53,7 +53,7 @@ export class Rehearsal {
   #question?: PendingQuestion;
   /** Played words through the offered time in the reply that asks the pending offer. */
   #offerThrough?: string;
-  /** Morgan’s offer that a detour reply superseded. Its earlier playback cannot settle a bare assent. */
+  /** Morgan’s offer that a later reply superseded. Its earlier playback cannot settle a bare assent. */
   #detoured?: PendingQuestion;
   #helpQuestion?: PendingQuestion;
   #explainedOption?: 'open' | 'time';
@@ -110,6 +110,9 @@ export class Rehearsal {
   #say(speaker: Speech['speaker'], text: string, details: Partial<Pick<Speech, 'accepts' | 'recap' | 'coachAfter' | 'returnTo'>> = {}) {
     const speech = this.#new(speaker);
     Object.assign(speech, details, { text });
+    // Morgan asks only through #ask, #offer and #resumeOffer. Whatever she states here, such as a readback
+    // or an explanation of an option, is what a following “okay” answers, so it supersedes her offer.
+    if (speaker === 'morgan') this.#detour(this.#question);
     this.planned(speech, text);
     this.#output.speak(speech);
     return speech;
@@ -155,8 +158,9 @@ export class Rehearsal {
   }
 
   /**
-   * A reply that answers something else starts, and will return to the pending question when it finishes.
-   * From now on Morgan’s offer must be resumed and heard again, even if the detour is cut short.
+   * A reply that is not Morgan’s question starts: a side answer or controls explanation that will return to
+   * the question, or a statement from Morgan. From now on her offer must be resumed and heard again, even if
+   * the reply is cut short. Coach housekeeping (“Of course. Take your time.”) leaves the offer standing.
    */
   #detour(returnTo?: PendingQuestion) {
     if (returnTo?.expects === 'offer') this.#detoured = returnTo;
@@ -288,8 +292,8 @@ export class Rehearsal {
 
   /**
    * Morgan must resume her offer, and the learner must hear the resumption through the time, before a bare
-   * assent counts: a detour reply started after the offer was heard, or Morgan restated an offer she made
-   * earlier and no playback of the restatement reached the time.
+   * assent counts: a later reply superseded the offer after it was heard, or Morgan restated an offer she
+   * made earlier and no playback of the restatement reached the time.
    */
   #resumeNeeded(question?: PendingQuestion) {
     const proposal = this.#proposal;

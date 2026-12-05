@@ -562,7 +562,7 @@ function offerHeard(p: Call) {
   return heard;
 }
 
-/** The agreement cites playback of Morgan’s resumed offer, heard after the side answer, never the original offer. */
+/** The agreement cites playback of Morgan’s resumed offer, heard after the intervening reply, never the original offer. */
 function citesResumedOffer(t: TestContext, kept: KeptEnding, resumed: string, original: { replyId: string; playbackSeq: number }, detourSeq: number) {
   const decision = kept.decision;
   assert.ok(decision?.outcome === 'agreed');
@@ -575,7 +575,7 @@ function citesResumedOffer(t: TestContext, kept: KeptEnding, resumed: string, or
   assert.notEqual(cited.replyId, original.replyId);
   assert.notEqual(decision.playbackSeq, original.playbackSeq);
   t.diagnostic(`decision.recorded #${decision.seq} cites playback.reported #${cited.seq} of resumed offer ${cited.replyId} ` +
-    `(“${cited.playedText}”); original offer ${original.replyId} was heard at #${original.playbackSeq}; side answer playback #${detourSeq}`);
+    `(“${cited.playedText}”); original offer ${original.replyId} was heard at #${original.playbackSeq}; intervening reply playback #${detourSeq}`);
 }
 
 for (const detour of detours) {
@@ -667,3 +667,48 @@ test('PR #6 re-review: a side question about the shift’s start and end keeps f
   const kept = await p.keep(fiveRecap);
   assert.equal(kept.decision?.seq, original);
 });
+
+// PR #7 review: a bare okay after Morgan reads back the choice or explains an option.
+
+for (const [question, answer, cut] of [
+  ['What did we decide?', /^We haven’t agreed on a check-in time\.$/, 'We haven’t agreed'],
+  ['What does leaving tomorrow open mean?', /^Leaving tomorrow open would mean deciding about the shift later/, 'Leaving tomorrow open would mean'],
+] as const) {
+  for (const playback of ['completed', 'interrupted'] as const) {
+    for (const ending of ['keep', 'fresh offer heard'] as const) {
+      test(`PR #7 review: okay after Morgan answers “${question}” confirms only a fresh offer heard: ${playback}, ${ending}`, async t => {
+        const p = await call(t);
+        const offer = await offerFour(p);
+        await p.play(offer);
+        const original = offerHeard(p);
+        const reply = await p.turn(question);
+        assert.match(reply, answer);
+        if (playback === 'completed') await p.play(reply);
+        else {
+          p.interrupt(cut);
+          await until(() => p.events.some(e => e.type === 'playback.reported' && e.status === 'interrupted'));
+        }
+        const heardReply = p.events.findLast(e => e.type === 'playback.reported');
+        assert.ok(heardReply?.type === 'playback.reported' && heardReply.status === (playback === 'completed' ? 'complete' : 'interrupted'));
+        const again = await p.turn('Okay.');
+        assert.ok(!p.events.some(e => e.type === 'decision.recorded'), 'The okay answered Morgan’s reply, not her earlier offer');
+        assert.match(again, /four.*\?/i);
+        assert.notEqual(again, offer);
+        assert.equal(p.events.filter(e => e.type === 'time.proposed').length, 1, 'The pending offer is preserved');
+        if (ending === 'keep') {
+          const kept = await p.keep(noTime);
+          assert.equal(kept.decision, null);
+          assert.ok(!kept.evidence.some(e => e.type === 'decision.recorded'), 'Neither four nor an open tomorrow was decided');
+          return;
+        }
+        await p.play(again);
+        const yes = 'Okay.';
+        await p.turn(yes);
+        const kept = await p.keep(fourRecap);
+        assert.equal(kept.evidence.filter(e => e.type === 'decision.recorded').length, 1);
+        verifyAgreement(kept, 'four o’clock', yes, again);
+        citesResumedOffer(t, kept, again, original, heardReply.seq);
+      });
+    }
+  }
+}
