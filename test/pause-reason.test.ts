@@ -11,7 +11,8 @@ import { candidate, librarian, morganVoice, roleplay } from './fixtures/student-
  * away, and “go on” resumes the same conversation. This affects both coaches: the shared tests run on the arm that
  * REHEARSE_TEST_ARM selects, and the librarian role-play always runs on the student-led coach.
  */
-const pauses = ['Hold on, I need to find my card.', 'Wait, someone’s at the door.'];
+// The first is the comparison’s own wording, without “I”.
+const pauses = ['Hold on. Need to find my card.', 'Hold on, I need to find my card.', 'Wait, someone’s at the door.'];
 const silence = 4000;
 const arm = testArm ? 'student-led' : 'scripted';
 
@@ -45,7 +46,9 @@ test('a pause names something away from the call; a question, a correction or sc
     assert.ok(pauseRequested(normalize(words)), words);
   for (const words of ['I had to wait for the bus.', 'Wait, I need to check in at five.', 'Hold on, can I change that to five?',
     'Wait, what do you mean?', 'Wait, I’m sick today.', 'Hold on, I need to get to school by five.', 'I need to find my card.',
-    'Wait, I want to change it.', 'Wait, I need to check: can I do five?', 'Can you wait for me?'])
+    'Wait, I want to change it.', 'Wait, I need to check: can I do five?', 'Can you wait for me?',
+    'Wait, I need to check my schedule. Actually, yes, four works.', 'Wait, I need to check my schedule, four works.',
+    'Hold on. Need to find my card. Okay, four is fine.'])
     assert.ok(!pauseRequested(normalize(words)), words);
   // The stop rules keep their own, unchanged hold check.
   for (const words of pauses) assert.ok(!holdRequested(normalize(words)) && !stopRequested(normalize(words), '', false), words);
@@ -138,6 +141,24 @@ describe(`ordinary turns that mention waiting stay dialogue (${arm} arm)`, { con
       assert.ok((await p.reply(words)).length > 0);
     });
   }
+
+  // Review of 4168ea8: the learner who comes back with an answer in the same turn is not put on hold.
+  it('Morgan’s scene: “Wait, I need to check my schedule. Actually, yes, four works.” agrees to the heard four', async t => {
+    const p = await call(t, Promise.resolve());
+    assert.equal(await p.reply('I’m sick and can’t come in today.'), checkpointLine);
+    p.played(checkpointLine);
+    assert.equal(await p.reply('What time should I call?'), offer.text);
+    p.played(offer.text);
+    await until(() => p.events.some(e => e.type === 'question.heard'));
+    const words = 'Wait, I need to check my schedule. Actually, yes, four works.';
+    assert.ok((await p.reply(words)).length > 0, 'the scene answers');
+    const heard = p.events.find(e => e.type === 'question.heard');
+    const said = p.events.find(e => e.type === 'caller.utterance' && e.text === words);
+    const decisions = p.events.flatMap(e => e.type === 'decision.recorded' ? [e] : []);
+    assert.ok(heard?.type === 'question.heard' && said?.type === 'caller.utterance');
+    assert.deepEqual(decisions.map(d => [d.outcome, d.outcome === 'agreed' && d.time, d.outcome === 'agreed' && d.playbackSeq, d.utteranceSeq]),
+      [['agreed', offer.time, heard.playbackSeq, said.seq]]);
+  });
 
   it('student-led role-play: “I had to wait for the bus.” goes to the librarian', async t => {
     const p = await candidate(t, [...librarian, '[role: librarian] Oh no. Was it late?']);
