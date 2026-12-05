@@ -440,7 +440,7 @@ export class Rehearsal {
     const repeat = script.repeatRequested(content);
     const repeatQuestion = script.repeatQuestionRequested(content);
     const keep = script.keepRequested(content) && (!!this.#checkpoint || !!this.#open?.checkpoint);
-    const hold = script.holdRequested(content);
+    const hold = script.pauseRequested(content);
     const resume = this.#held && /^(?:(?:okay|ok)[, ]+)?(?:go on|continue|carry on|go ahead|i'm ready)[.! ]*$/.test(content);
     if (retry || repeat || repeatQuestion || keep || hold || resume || !content) {
       const seq = this.#utterance(words, changes);

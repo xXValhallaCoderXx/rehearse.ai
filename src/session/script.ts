@@ -204,6 +204,23 @@ const moment = /(?:a|one) (?:sec(?:ond)?|moment|minute)/;
 const hold = new RegExp(`^(?:(?:please|sorry|okay|um+|uh+|hm+|i heard you|(?:can|could) you)[, ]+)*(?:(?:hold|hang) on(?: ${moment.source})?|(?:just )?${moment.source}|(?:give me|i need|(?:can|could|may) i have) ${moment.source}(?: to (?:think|answer))?|let me think(?: about (?:it|that)| it over| (?:for )?${moment.source})?|wait(?: ${moment.source})?|bear with me|pause)(?:[, ]+please)?[.!?… ]*$`);
 const temporaryStop = new RegExp(`^(?:(?:please|can you|could you)[, ]+)*${pauseAfterStop.source}(?: (?:to think|so i can think))?(?:[, ]+please)?[.!?…]*$`);
 export const holdRequested = (s: string) => hold.test(s) || temporaryStop.test(s);
+
+// A pause with the reason the learner is stepping away: “Hold on, I need to find my card”, “Wait, someone’s at the
+// door”, or the reason first. The reason must be about something away from the call, so “Wait, I need to check in at
+// five”, “Hold on, can I change that?” and “I had to wait for the bus” stay ordinary turns.
+const holdWord = `(?:(?:hold|hang) on(?: ${moment.source})?|(?:just )?${moment.source}|wait(?: ${moment.source})?|one sec|bear with me)`;
+const awayObject = String.raw`(?:my|the|a|an|some|something|someone|it|that|this)\b`;
+const awayReason = [
+  String.raw`(?:(?:i|i'll|i will|i've) (?:just )?(?:need|have|got|gotta|'ve got|want) to |let me (?:just )?|i(?:'m| am) (?:just )?(?:going to |gonna )?)` +
+    String.raw`(?:(?:find|grab|get|check|look for|answer|open|close|pick up|turn (?:off|down)|charge|deal with|sort out) ${awayObject}[^?]*|think(?: about (?:it|that|this))?)`,
+  String.raw`i(?:'m| am) (?:looking|searching) for ${awayObject}[^?]*`,
+  String.raw`i (?:can't|cannot) find ${awayObject}[^?]*`,
+  String.raw`(?:(?:someone|somebody)(?:'s| is)|there(?:'s| is) (?:someone|somebody)) (?:at the door|knocking|here|calling me|talking to me)`,
+  String.raw`(?:the|my) (?:door(?:bell)?|phone|bell|dog|cat|kettle|baby|bus|train|mum|mom|dad|brother|sister)(?:'s| is)? (?:ringing|here|going off|knocking|barking|crying|calling me|boiling)`,
+].join('|');
+const holdForReason = new RegExp(String.raw`^(?:(?:sorry|okay|ok|um+|uh+|oh|oops)[, ]+)*(?:${holdWord}[,.;:!—–… ]+(?:${awayReason})|(?:${awayReason})[,.;:!—–… ]+${holdWord})[.!… ]*$`);
+/** A request to pause the call. Unlike holdRequested, which the stop rules also use, it accepts a reason. */
+export const pauseRequested = (s: string) => holdRequested(s) || holdForReason.test(s);
 const retryLead = /(?:(?:please|let me|let's|(?:can|could|may) (?:we|i|you)|i(?:'d like| want) to|okay|actually|sorry)[, ]+)*/;
 const retryRequest = new RegExp(`^${retryLead.source}(?:rewind|retry|try (?:it |that )?again|redo (?:it|that|this)|do (?:it|that|this) again|(?:a )?do[- ]over|start (?:over|again)|go back to (?:the |that )?checkpoint|replay(?: the checkpoint)?|i(?:'d| would) like another (?:go|try))(?:[, ]+(?:from (?:the|that) checkpoint|please|now))?[.!? ]*$`);
 const retryAtReflection = new RegExp(`^${retryLead.source}(?:again|go back(?: to (?:the|that|your) question)?)(?:[, ]+please)?[.!? ]*$`);
