@@ -47,6 +47,11 @@ const requestTo = /^(?:(?:please|just|coach|morgan|i think|(?:can|could|may) (?:
 const exitAction = new RegExp(`^(?:(?:stop|quit|finish|exit|end)(?: (?:${sessionTarget.source}|practicing|rehearsing|doing this))?|leave ${sessionNoun.source}|(?:cancel|close) ${sessionTarget.source}|hang up(?: (?:on )?(?:the phone|${sessionTarget.source}))?|wrap (?:this up|it up|up)|call it (?:a day|quits))$`);
 const declineToContinue = new RegExp(`^i(?:(?: don't| do not| no longer) (?:want|wish) to|(?:'d| would) (?:rather not|prefer not to)| can't| cannot) (?:(?:continue|keep going|go on|carry on|keep (?:practicing|doing this)|practice)(?: (?:with )?${sessionTarget.source})?(?: (?:any ?more|any longer))?|do this (?:any ?more|any longer))$`);
 const finished = new RegExp(`^(?:(?:i'm|i am|we're|we are) (?:all )?(?:done|finished)(?: (?:with )?${sessionTarget.source})?|(?:(?:that's|that is) enough|(?:i've|i have) had enough)(?: (?:of )?${sessionTarget.source})?|i (?:need|have) to go|(?:i'm|i am) hanging up|no more|goodbye|bye)$`);
+/** A clause without its courtesy words, as the exit check reads it. */
+const requestIn = (clause: string) => clause.trim().replace(/^(?:(?:okay|ok|actually|sorry|please|thanks|thank you)\s+)+/, '')
+  .replace(/(?:\s+(?:right now|for now|for today|now|here|there|please|thanks|thank you))+$/, '').trim();
+/** A complete statement that the learner wants to leave (“I don’t want to continue”, “I’m done”). */
+const refusal = (request: string) => declineToContinue.test(request) || finished.test(request);
 const pauseAfterStop = /\bstop\s*[,—–-]?\s*(?:just )?(?:(?:(?:for|give me|i need) )?(?:a|one) (?:moment|sec(?:ond)?|minute)\b|(?:and |so )?(?:let me|i (?:can|need to)) (?:think|catch my breath)\b)/;
 
 // “If you don’t mind” softens a request. It does not make the request hypothetical.
@@ -67,11 +72,15 @@ const questionOpener = /^(?:(?:okay|ok|actually|sorry|so|coach|morgan|um+|uh+|wa
 // In a wh-question a coordinated verb stays in the question (“how do I pause and stop the call?”), and so it
 // does when the explanation asked for is itself a how-question (“can you explain how to pause and stop the call?”).
 const explanationRequest = /^(?:(?:can|could|would) you (?:please )?(?:explain|tell me)|(?:please )?(?:explain|tell me))\b(?! (?:to me )?how\b)/;
+// A complete refusal has its own subject, so it cannot be a second verb in the question. It stays in the question
+// only when the question has made it a condition (“what happens if I say pause and I don’t want to continue?”).
+const condition = /\b(?:if|when|whenever|once|in case|unless)\b/;
 
 /**
  * The words after a question that form a separate request, or ''. The question runs through any list of
  * the controls it names. A comma or dash ends it, and so does a coordinated request that is explicit
- * (“and please stop the call”) or that follows a request for an explanation.
+ * (“and please stop the call”), a complete refusal (“but I don’t want to continue”), or that follows a request
+ * for an explanation.
  */
 function afterQuestion(sentence: string) {
   const question = sentence.trim().replace(questionOpener, '');
@@ -85,7 +94,8 @@ function afterQuestion(sentence: string) {
       asked += ' ' + segment;
       continue;
     }
-    const explicit = segment.replace(requestTo, '') !== segment || /\bplease$/.test(segment);
+    const explicit = segment.replace(requestTo, '') !== segment || /\bplease$/.test(segment) ||
+      (refusal(requestIn(segment)) && !condition.test(asked));
     if (parts[i - 1] || coordinatesRequests || explicit) return parts.filter((_, j) => j >= i && j % 2 === 0).join(', ');
     asked += ' ' + segment;
   }
@@ -113,12 +123,11 @@ function exitIntent(words: string) {
       .replace(/\b(don't|do not|never)\s*[,—–-]\s*/g, '$1 ')
       .split(/\s*(?:[,—–]+|\b(?:and|but|because)\b|\s+(?=i(?:'m| am) (?:not comfortable|uncomfortable|overwhelmed)))\s*/);
     for (const clause of clauses) {
-      const request = clause.trim().replace(/^(?:(?:okay|ok|actually|sorry|please|thanks|thank you)\s+)+/, '')
-        .replace(/(?:\s+(?:right now|for now|for today|now|here|there|please|thanks|thank you))+$/, '').trim();
+      const request = requestIn(clause);
       const action = request.replace(requestTo, '');
       const negation = /^(?:don't|do not|never|i (?:don't|do not) (?:want|need) to|i (?:can't|cannot|shouldn't|should not)) (.+)$/.exec(action);
       if (negation && exitAction.test(negation[1])) stop = false;
-      else if (exitAction.test(action) || declineToContinue.test(request) || finished.test(request)) stop = true;
+      else if (exitAction.test(action) || refusal(request)) stop = true;
     }
   }
   return stop;
