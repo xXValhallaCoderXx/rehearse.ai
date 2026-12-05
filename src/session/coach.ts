@@ -63,12 +63,33 @@ export function wantsToStart(words: string) {
   return /^(?:(?:okay|ok|yes|yeah|sure|um+|uh+|right|alright|all right|so)[,.! ]+)*(?:(?:let's|let us|i(?:'d| would) like to|i want to|can we|can i|i'm ready to|i am ready to)\s+)?(?:start|begin|go|start (?:with )?morgan|start the (?:call|practice|planned (?:one|practice))|do the (?:call|planned (?:one|practice)|prepared (?:one|practice))|talk to morgan|call morgan|practi[cs]e calling in sick)(?:\s+(?:now|please|then))*[.!? ]*$|^(?:(?:okay|ok|yes|yeah|sure)[,.! ]+)*(?:i'm |i am )?ready(?: now)?[.!? ]*$/.test(words);
 }
 
-/** A request to leave the student’s own practice for the planned one. */
-export function wantsPlannedPractice(words: string) {
-  return /\b(?:start|do|try|go back to|back to|switch to)\b.*\b(?:morgan|calling in sick|the sick call|the (?:planned|prepared) (?:one|practice))\b/.test(words);
+// The planned practice and its one character. Morgan is the student’s shift supervisor, and only the application’s
+// scene plays Morgan: a role with any of these names would sound like Morgan, in Morgan’s voice, with nothing recorded.
+const plannedCharacter = /\b(?:morgan|supervisor|boss)\b/i;
+const plannedPractice = String.raw`(?:morgan|(?:my|the|your) (?:shift )?(?:supervisor|boss)|calling in sick|the sick (?:call|one)|the (?:planned|prepared) (?:one|practice|call))`;
+const switchTarget = String.raw`(?:morgan|switch|change|supervisor|boss|planned|prepared|sick call)`;
+
+/** “Don’t switch to Morgan yet”, “stay with the librarian”: the student keeps the practice they are in. */
+export function declinesSwitch(words: string) {
+  return new RegExp(String.raw`\b(?:stay|keep (?:going|practi[cs]ing|playing)) (?:with|as)\b|\b(?:don't|do not|not yet|not now|later)\b.*\b${switchTarget}|\b${switchTarget}\b.*\b(?:not yet|not now|later)\b`).test(words);
 }
 
-export type CoachTag = { kind: 'coach' } | { kind: 'role'; role: string };
+/**
+ * A choice to begin the planned practice, from the introduction or the student’s own practice. A question about it
+ * (“What could I say to my supervisor?”) or a refusal is not a choice: the coach answers, and the student decides.
+ */
+export function wantsPlannedPractice(words: string) {
+  if (declinesSwitch(words) || /^(?:what|how|which|why|who|where|when|should i|do i|did i)\b/.test(words)) return false;
+  return new RegExp(String.raw`\b(?:start|do|try|go back to|back to|switch to|move on to|practi[cs]e|call|talk to)\b.*\b${plannedPractice}\b`).test(words);
+}
+
+/** “Hi Morgan, it’s me”: the student has begun the planned call in their own words. */
+export function addressesMorgan(words: string) {
+  return /^(?:(?:ok|okay|um+|uh+|so|right|alright|yeah|yes)[,.! ]+)*(?:hi|hello|hey)[,.! ]+morgan\b/.test(words);
+}
+
+/** `planned` is a role the model may not play: Morgan, or the supervisor Morgan is. The application decides instead. */
+export type CoachTag = { kind: 'coach' } | { kind: 'role'; role: string } | { kind: 'planned' };
 
 /** The tag at the start of a coach reply, once it can be decided. Undefined means more text is needed. */
 export function parseTag(text: string, final: boolean): { tag: CoachTag; rest: string } | undefined {
@@ -80,7 +101,8 @@ export function parseTag(text: string, final: boolean): { tag: CoachTag; rest: s
   const label = start.slice(1, close).trim();
   const rest = start.slice(close + 1);
   const role = /^role\s*:\s*(.+)$/i.exec(label)?.[1].replace(/["“”‘’]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
-  if (!role || /\bmorgan\b/i.test(role)) return { tag: { kind: 'coach' }, rest };
+  if (!role) return { tag: { kind: 'coach' }, rest };
+  if (plannedCharacter.test(role)) return { tag: { kind: 'planned' }, rest };
   // A bare “coach” would sound like the practice coach, so the role is named apart from it.
   if (/^(?:(?:the|a|an|your|my)\s+)?coach$/i.test(role)) return { tag: { kind: 'role', role: 'the other coach' }, rest };
   return { tag: { kind: 'role', role: /^(?:the|a|an|your|my)\b/i.test(role) ? role : 'the ' + role }, rest };
@@ -108,8 +130,11 @@ export function claimIn(phrase: string, checkAgreement: boolean): 'control' | 'a
 }
 
 export type CoachHooks = {
-  /** Called once before any words are released. Returns the lead-in to speak first, or undefined to drop the reply. */
-  onTag: (tag: CoachTag) => string | undefined;
+  /**
+   * Called once before any words are released. Returns the lead-in to speak first, undefined to drop the reply, or
+   * the application’s words that replace the whole reply, so that none of the model’s words are spoken.
+   */
+  onTag: (tag: CoachTag) => string | { replace: string } | undefined;
   /** Called when a phrase claims an application action. Returns the scripted words that end the reply instead. */
   onGuard: (claim: 'control' | 'agreement') => string;
   /** Agreements are checked outside the student’s own role-play, where the scene records them. */
@@ -139,6 +164,10 @@ export async function* coachStream(source: AsyncIterable<TextChunk, MorganResult
         tagged = true;
         const lead = hooks.onTag(parsed.tag);
         if (lead === undefined) return;
+        if (typeof lead === 'object') {
+          yield { ...ref, text: lead.replace, last: true };
+          return;
+        }
         const rest = parsed.rest.trimStart();
         // The lead-in is its own phrase. The model’s words follow it after a space, even when they arrive later.
         pending = lead ? lead + ' ' + rest : rest;
@@ -173,6 +202,24 @@ export function freshLine(lines: string[], alreadySent: (text: string) => boolea
 
 export const roleLeads = (role: string) => [`I’ll be ${role}.`, `Okay, I’m ${role} now.`, `I’ll play ${role}.`, `Let’s try it. I’m ${role}.`];
 export const coachLeads = ['Coach here.', 'Coach again.', 'Back to the coach.', 'Coach speaking.'];
+// The application’s words when the model proposes to play Morgan or the supervisor. Each line is distinct, so Relay can
+// attribute its playback. The student stays in control: the introduction waits for “start”, the student’s own practice
+// keeps its role, and Morgan’s scene carries on.
+export const plannedLines = [
+  'Morgan plays your shift supervisor, in the planned call. Say “start” when you want Morgan to answer, or tell me who else to practise with.',
+  'Your shift supervisor is Morgan’s part, in the planned call. Say “start” for Morgan, or name someone else to practise with.',
+  'Only Morgan plays your shift supervisor. Say “start” and Morgan will answer, or name someone else to practise with.',
+];
+export const sceneLines = [
+  'Morgan is already on the call. Answer Morgan when you’re ready, or ask me for words.',
+  'Morgan is still on the call. Carry on with Morgan when you’re ready, or ask me for words.',
+  'You’re still talking with Morgan. Answer when you’re ready, or ask me for words.',
+];
+export const stayLines = (role: string) => [
+  `We’ll stay with ${role}. Say “call Morgan” when you want the planned practice.`,
+  `Still practising with ${role}. Say “call Morgan” when you want the planned practice.`,
+  `Okay, ${role} it is. Say “call Morgan” for the planned practice.`,
+];
 export const controlHints = [
   ' You’re in charge of the call: say stop to end, or give me a moment to pause.',
   ' Say stop whenever you want to end, or give me a moment to pause.',

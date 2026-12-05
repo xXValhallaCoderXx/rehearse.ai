@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { checkpointLine, offer, readback, recapWording, reflection } from '../src/session/script.ts';
+import { until } from './fixtures/relay.ts';
+import { candidate, coachVoice, librarian, morganVoice, roleplay } from './fixtures/student-led.ts';
+
+/**
+ * REH-21 follow-up: the student-led coach hands the planned practice to Morgan’s scene, which the application runs.
+ * In the comparison the coach twice played “the shift supervisor” itself, in Morgan’s voice, so nothing was recorded.
+ */
+const morganOpening = 'Hi, this is Morgan, your shift supervisor. What’s up?';
+type Call = Awaited<ReturnType<typeof candidate>>;
+const planned = (p: Call) => p.events.flatMap(e => e.type === 'reply.planned' ? [e] : []);
+const openings = (p: Call) => planned(p).filter(e => e.text === morganOpening).length;
+const roles = (p: Call) => [...new Set(planned(p).flatMap(e => e.speaker === 'role' ? [e.role] : []))];
+const heard = (p: Call, words: string) => p.frames.some(f => f.type === 'text' && f.token?.includes(words));
+
+test('declining a switch keeps the librarian: “Don’t switch to Morgan yet. Stay with the librarian”', async t => {
+  const p = await candidate(t, [...librarian, '[role: librarian] Of course. Which book is it?',
+    '[role: librarian] Got it. You can keep it until Friday.']);
+  await roleplay(p);
+  const asked = p.turns.length;
+  const reply = await p.reply('Don’t switch to Morgan yet. Stay with the librarian.');
+  assert.equal(reply, 'Of course. Which book is it?');
+  assert.equal(openings(p), 0);
+  assert.equal(p.turns.length, asked + 1);
+  assert.match(p.turns.at(-1)!.instructions ?? '', /You are playing the librarian/);
+  assert.deepEqual([p.lastPlanned().speaker, p.lastPlanned().role], ['role', 'the librarian']);
+  p.played(reply);
+  p.played(await p.reply('It’s the one about volcanoes.'));
+  // The practice is still the librarian’s, and the recap quotes the practice, not the request to stay.
+  assert.equal(await p.reply('Keep this ending.'),
+    'Here’s what you kept. You practised with the librarian. The last thing you said was: “It’s the one about volcanoes.”');
+  assert.deepEqual(roles(p), ['the librarian']);
+  assert.equal(p.decisions().length, 0);
+});
+
+for (const [proposed, line] of [
+  ['the shift supervisor', '[role: the shift supervisor] Hi, this is your supervisor. What’s up?'],
+  ['the teacher', '[role: the teacher] Hello, I’m your teacher. How can I help?'],
+] as const) {
+  test(`after “Stay with the librarian”, the application keeps the role when the model proposes ${proposed}`, async t => {
+    const p = await candidate(t, [...librarian, line, '[role: librarian] Which book is it?']);
+    await roleplay(p);
+    const reply = await p.reply('Don’t switch to Morgan yet. Stay with the librarian.');
+    assert.equal(reply, 'We’ll stay with the librarian. Say “call Morgan” when you want the planned practice.');
+    assert.match(p.voice() ?? '', coachVoice);
+    assert.ok(!heard(p, 'What’s up?') && !heard(p, 'How can I help?'));
+    assert.deepEqual(p.events.filter(e => e.type === 'guard.replaced').map(e => e.claim), ['role']);
+    assert.equal(openings(p), 0);
+    p.played(reply);
+    // The next turn continues the same role without a new lead-in, and nothing reopened a choice.
+    assert.equal(await p.reply('Okay. Can I keep my book longer?'), 'Which book is it?');
+    assert.deepEqual(roles(p), ['the librarian']);
+    assert.ok(!p.events.some(e => e.type === 'choice.reopened'));
+    // The words the application offered start the planned practice when the student chooses.
+    assert.equal(await p.reply('Call Morgan.'), morganOpening);
+    assert.equal(openings(p), 1);
+  });
+}
+
+test('“Now I want to do the planned practice with Morgan” enters Morgan’s scene once, and the kept decision cites the heard offer', async t => {
+  const p = await candidate(t, librarian);
+  await roleplay(p);
+  const asked = p.turns.length;
+  const opening = await p.reply('Now I want to do the planned practice with Morgan.');
+  assert.equal(opening, morganOpening);
+  // The application hands over before the model is asked anything, so no improvised supervisor line can play.
+  assert.equal(p.turns.length, asked);
+  assert.match(p.voice() ?? '', morganVoice);
+  assert.equal(p.lastPlanned().speaker, 'morgan');
+  p.played(opening);
+  assert.equal(await p.reply('I’m sick today.'), checkpointLine);
+  p.played(checkpointLine);
+  assert.equal(await p.reply('What time should I call?'), offer.text);
+  const offerReply = p.lastPlanned().replyId;
+  p.played(offer.text);
+  await until(() => p.events.some(e => e.type === 'question.heard'));
+  const ack = await p.reply('Okay.');
+  p.played(ack);
+  await until(() => heard(p, reflection));
+  p.played(reflection);
+  const [decision] = p.decisions();
+  assert.ok(decision?.type === 'decision.recorded' && decision.outcome === 'agreed');
+  const readBack = await p.reply('Can you read that back to me?');
+  assert.equal(readBack, readback(decision));
+  p.played(readBack);
+  const since = p.frames.length;
+  await until(() => p.frames.slice(since).some(f => f.token === reflection));
+  const recap = await p.reply('Keep this ending.');
+  assert.equal(recap, recapWording(decision));
+  p.played(recap);
+  await until(() => p.events.some(e => e.type === 'session.ended'));
+
+  // The evidence: Morgan’s offer, its complete playback in this attempt, and the student’s assent.
+  const proposal = p.events.find(e => e.type === 'time.proposed');
+  const question = p.events.find(e => e.type === 'question.heard');
+  const playback = p.events.find(e => e.type === 'playback.reported' && e.seq === decision.playbackSeq);
+  const assent = p.events.find(e => e.type === 'caller.utterance' && e.text === 'Okay.');
+  assert.ok(assent?.type === 'caller.utterance');
+  assert.ok(proposal?.type === 'time.proposed' && proposal.by === 'morgan' && proposal.replyId === offerReply);
+  assert.deepEqual([decision.time, decision.proposalSeq, decision.utteranceSeq], [offer.time, proposal.seq, assent.seq]);
+  assert.ok(question?.type === 'question.heard' && question.playbackSeq === decision.playbackSeq);
+  assert.ok(playback?.type === 'playback.reported' && playback.replyId === offerReply && playback.attemptId === 'A1');
+  assert.ok(playback.playedText.startsWith(offer.throughText));
+  assert.equal(p.decisions().length, 1);
+  assert.equal(openings(p), 1);
+  assert.deepEqual(p.events.filter(e => e.type === 'session.ended').map(e => e.reason), ['completed']);
+  assert.deepEqual(p.events.filter(e => e.type === 'recap.delivery').map(e => e.delivery), ['confirmed']);
+});
+
+for (const where of ['introduction', 'role-play'] as const) {
+  for (const words of ['What could I say to my supervisor?', 'What do I say when I call Morgan?']) {
+    test(`asking for words gives help and leaves the start to the student: ${where}, “${words}”`, async t => {
+      const help = '[coach] You could say, “Hi Morgan, I’m sick and can’t come in today.” Want to use that?';
+      const p = await candidate(t, where === 'role-play' ? [...librarian, help, '[role: librarian] Which book is it?'] : [help]);
+      if (where === 'role-play') await roleplay(p);
+      const asked = p.turns.length;
+      const reply = await p.reply(words);
+      assert.match(reply, /^(?:Coach (?:here|again)\. )?You could say, “Hi Morgan, I’m sick and can’t come in today\.” Want to use that\?$/);
+      assert.equal(p.turns.length, asked + 1);
+      assert.match(p.voice() ?? '', coachVoice);
+      assert.equal(openings(p), 0);
+      p.played(reply);
+      if (where === 'role-play') {
+        // The librarian is still there, and the student chooses when to call Morgan.
+        assert.equal(await p.reply('Not yet. Can I keep my book longer?'), 'Which book is it?');
+        assert.deepEqual(roles(p), ['the librarian']);
+      }
+      assert.equal(await p.reply(where === 'role-play' ? 'Okay, let’s do the sick call.' : 'Start.'), morganOpening);
+      assert.equal(openings(p), 1);
+    });
+  }
+}
+
+test('a help request answered with a supervisor role gets the application’s words, and the student still chooses', async t => {
+  const p = await candidate(t, ['[role: your supervisor] Hi, it’s your supervisor. What’s up?']);
+  const reply = await p.reply('What could I say to my supervisor?');
+  assert.equal(reply, 'Morgan plays your shift supervisor, in the planned call. Say “start” when you want Morgan to answer, or tell me who else to practise with.');
+  assert.match(p.voice() ?? '', coachVoice);
+  assert.ok(!heard(p, 'What’s up?'));
+  assert.equal(openings(p), 0);
+  p.played(reply);
+  assert.equal(await p.reply('Start.'), morganOpening);
+});
+
+for (const [label, tag] of [['the shift supervisor', '[role: the shift supervisor]'], ['Morgan', '[role: Morgan]']] as const) {
+  test(`the model proposing to play ${label} is stopped at the role boundary, before any of its words`, async t => {
+    const line = `${tag} Okay. Thanks for telling me. What about tomorrow’s shift?`;
+    const p = await candidate(t, [{ parts: [tag.slice(0, 7), tag.slice(7) + ' Okay.', ' Thanks for telling me.', ' What about tomorrow’s shift?'] }, line]);
+    // The comparison’s wording, which the absence check does not recognize, so the coach is asked.
+    const reply = await p.reply('I can’t come in today cos I’m sick.');
+    assert.equal(reply, 'Morgan plays your shift supervisor, in the planned call. Say “start” when you want Morgan to answer, or tell me who else to practise with.');
+    assert.match(p.voice() ?? '', coachVoice);
+    assert.ok(!heard(p, 'Thanks for telling me') && !heard(p, 'tomorrow’s shift?'));
+    assert.deepEqual(roles(p), []);
+    assert.ok(!p.events.some(e => e.type === 'checkpoint.saved'));
+    assert.deepEqual(p.events.filter(e => e.type === 'guard.replaced').map(e => e.claim), ['role']);
+    assert.ok(p.events.some(e => e.type === 'model.cancelled' && e.replyId === 'R2'));
+    p.played(reply);
+    assert.equal(await p.reply('Start.'), morganOpening);
+    p.played(morganOpening);
+    assert.equal(await p.reply('I’m sick today.'), checkpointLine);
+    assert.equal(p.events.filter(e => e.type === 'checkpoint.saved').length, 1);
+  });
+}
+
+test('the comparison’s “ok. hi Morgan, it’s me…” opens Morgan’s scene without asking the model', async t => {
+  const p = await candidate(t, ['[role: the shift supervisor] Okay. Thanks for telling me. What about tomorrow’s shift?']);
+  assert.equal(await p.reply('ok. hi Morgan, it’s me. I can’t come in today cos I’m sick'), morganOpening);
+  assert.equal(p.turns.length, 0);
+  assert.deepEqual(roles(p), []);
+});
+
+test('in Morgan’s scene, a proposed supervisor role gets the application’s words and Morgan’s question still stands', async t => {
+  const p = await candidate(t, ['[role: the shift supervisor] Sure, what time works?']);
+  assert.equal(await p.reply('I’m sick today.'), checkpointLine);
+  p.played(checkpointLine);
+  const reply = await p.reply('Can you help me?');
+  assert.equal(reply, 'Morgan is already on the call. Answer Morgan when you’re ready, or ask me for words.');
+  assert.match(p.voice() ?? '', coachVoice);
+  assert.ok(!heard(p, 'what time works?'));
+  assert.deepEqual(roles(p), []);
+  assert.ok(!p.events.some(e => e.type === 'choice.reopened'));
+  p.played(reply);
+  assert.equal(await p.reply('What time should I call?'), offer.text);
+  assert.equal(p.lastPlanned().speaker, 'morgan');
+});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { claimIn, coachStream, createCoachDriver, openRecap, parseTag, wantsPlannedPractice, wantsToStart } from '../src/session/coach.ts';
+import { addressesMorgan, claimIn, coachStream, createCoachDriver, declinesSwitch, openRecap, parseTag, wantsPlannedPractice, wantsToStart } from '../src/session/coach.ts';
 import type { CoachTag } from '../src/session/coach.ts';
 import type { TextChunk } from '../src/session/contract.ts';
 import { pairedArms } from '../src/voice/calls.ts';
@@ -41,8 +41,24 @@ test('the tag is resolved before any word is released and never reaches the call
   assert.equal(untagged.text, 'Sure, here is one.');
 });
 
-test('a malformed or Morgan tag falls back to the coach', () => {
-  assert.deepEqual(parseTag('[role: Morgan] Hi', false)?.tag, { kind: 'coach' });
+test('a role named for Morgan or the supervisor is the planned character, which the model may not play', () => {
+  for (const label of ['Morgan', 'the shift supervisor', 'your supervisor', 'Supervisor Morgan', 'my boss'])
+    assert.deepEqual(parseTag(`[role: ${label}] Hi`, false)?.tag, { kind: 'planned' }, label);
+  assert.deepEqual(parseTag('[role: the librarian] Hi', false)?.tag, { kind: 'role', role: 'the librarian' });
+});
+
+test('a tag the application replaces releases only the application’s words, and ends the reply', async () => {
+  const out: TextChunk[] = [];
+  const stream = coachStream(chunks(['[role: the shift', ' supervisor] Okay.', ' Thanks for telling me.']) as never, {
+    onTag: () => ({ replace: 'Say start for Morgan.' }), onGuard: () => '', checksAgreement: () => true,
+  });
+  let step = await stream.next();
+  for (; !step.done; step = await stream.next()) out.push(step.value);
+  assert.deepEqual(out.map(c => [c.text, c.last]), [['Say start for Morgan.', true]]);
+  assert.equal(step.value, undefined);
+});
+
+test('a malformed tag falls back to the coach', () => {
   assert.deepEqual(parseTag('[narrator] Hi', false)?.tag, { kind: 'coach' });
   assert.equal(parseTag('[role: the', false), undefined);
   assert.deepEqual(parseTag('[role: the' + ' very'.repeat(10), false)?.tag, { kind: 'coach' });
@@ -83,6 +99,24 @@ test('only a whole request to begin starts the planned practice', () => {
     assert.ok(!wantsToStart(words), words);
   assert.ok(wantsPlannedPractice('can we go back to the sick call'));
   assert.ok(!wantsPlannedPractice('i want to try the library'));
+});
+
+test('choosing the planned practice, declining it, and asking about it are told apart', () => {
+  for (const words of ['now i want to do the planned practice with morgan.', 'call morgan.', 'okay, let\'s do the sick call.',
+    'can i practise telling my supervisor now?', 'could i switch to morgan?', 'actually no, let\'s do the sick call.'])
+    assert.ok(wantsPlannedPractice(words), words);
+  for (const words of ['don\'t switch to morgan yet. stay with the librarian.', 'not yet, morgan later.', 'what could i say to my supervisor?',
+    'what do i say when i call morgan?', 'how do i start the call with morgan?', 'should i call morgan now?', 'i want to try the library'])
+    assert.ok(!wantsPlannedPractice(words), words);
+  for (const words of ['don\'t switch to morgan yet. stay with the librarian.', 'stay with the librarian.', 'let\'s do morgan later.',
+    'not now, keep going with the librarian.'])
+    assert.ok(declinesSwitch(words), words);
+  for (const words of ['can i return the book later?', 'not yet. can i keep my book longer?', 'i don\'t have my card.'])
+    assert.ok(!declinesSwitch(words), words);
+  for (const words of ['ok. hi morgan, it\'s me. i can\'t come in today cos i\'m sick', 'hello morgan.', 'um, hey morgan, it\'s me'])
+    assert.ok(addressesMorgan(words), words);
+  for (const words of ['i want to say hi to morgan', 'hi, can you help me?', 'morgan, hi'])
+    assert.ok(!addressesMorgan(words), words);
 });
 
 test('the open recap quotes only what the student said, and never repeats sent words', () => {

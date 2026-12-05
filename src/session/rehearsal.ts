@@ -478,15 +478,18 @@ export class Rehearsal {
     const controls = script.controlsAnswer(s);
     if (controls) return this.#controls(controls);
     if (this.#open) {
-      // Student-led preview: the student’s own practice, after every control above has had its turn.
-      if (coachText.wantsPlannedPractice(s)) {
+      // Student-led preview: the student’s own practice, after every control above has had its turn. Choosing the
+      // planned practice hands over to Morgan’s scene before the model is asked anything.
+      if (this.#choosesPlanned(s)) {
         this.#open = undefined;
         this.#phase = 'absence';
         this.#detours = 0;
         return this.#ask('morgan', 'absence', morganOpening);
       }
-      this.#open.said.push(seq);
-      return this.#coachTurn(callerText, seq);
+      // Declining a switch is said to the coach, not the role, so the recap does not quote it.
+      const keepRole = coachText.declinesSwitch(s);
+      if (!keepRole) this.#open.said.push(seq);
+      return this.#coachTurn(callerText, seq, '', keepRole);
     }
     if (this.#phase === 'intro' || this.#phase === 'absence') {
       if (script.isAbsence(s)) {
@@ -499,7 +502,8 @@ export class Rehearsal {
       }
       if (this.#coach) {
         // Student-led preview: only a whole request to begin opens Morgan’s scene. The coach works out the rest.
-        if (coachText.wantsToStart(s) || (coachText.wantsPlannedPractice(s) && !script.helpRequested(s) && !script.wantsExample(s))) {
+        // Greeting Morgan counts only before Morgan has answered.
+        if (coachText.wantsToStart(s) || this.#choosesPlanned(s, this.#phase === 'intro')) {
           this.#phase = 'absence';
           this.#detours = 0;
           return this.#ask('morgan', 'absence', morganOpening);
@@ -616,8 +620,17 @@ export class Rehearsal {
 
   #turn = { text: '', seq: 0 };
 
-  /** A model-led coach reply. The stream is tagged and guarded before any word reaches the caller. */
-  #coachTurn(callerText: string, utteranceSeq: number, prefix = '') {
+  /** A choice of the planned practice, in words the application recognizes. A question or a request for words is not one. */
+  #choosesPlanned(s: string, greeting = true) {
+    return (coachText.wantsPlannedPractice(s) || (greeting && coachText.addressesMorgan(s))) &&
+      !script.helpRequested(s) && !script.wantsExample(s);
+  }
+
+  /**
+   * A model-led coach reply. The stream is tagged and guarded before any word reaches the caller. With `keepRole`, the
+   * student has declined a switch, so the reply may continue the current role or speak as the coach, and nothing else.
+   */
+  #coachTurn(callerText: string, utteranceSeq: number, prefix = '', keepRole = false) {
     const coach = this.#coach!;
     const speech = this.#new('coach');
     speech.preferActive = true;
@@ -631,7 +644,7 @@ export class Rehearsal {
       instructions: coach.instructions(this.#coachState()) };
     const unsent = (lines: string[]) => coachText.freshLine(lines, text => this.#output.alreadySent(text.trim()));
     speech.coach = {
-      onTag: tag => this.#coachTagged(speech, tag, prefix, utteranceSeq),
+      onTag: tag => this.#coachTagged(speech, tag, prefix, utteranceSeq, keepRole),
       onGuard: claim => unsent(claim === 'agreement' ? coachText.agreementHints : coachText.controlHints),
       checksAgreement: () => this.#phase !== 'open',
     };
@@ -639,9 +652,17 @@ export class Rehearsal {
   }
 
   /** The tag decides the speaker before any word is sent. A new role starts the student’s own practice. */
-  #coachTagged(speech: Speech, tag: CoachTag, prefix: string, utteranceSeq: number) {
+  #coachTagged(speech: Speech, tag: CoachTag, prefix: string, utteranceSeq: number, keepRole: boolean) {
     if (!this.current(speech) || this.#kept || this.#ended) return;
     const unsent = (lines: string[]) => coachText.freshLine(lines, text => this.#output.alreadySent(text));
+    // The role boundary. Only Morgan’s scene plays Morgan, and a declined switch keeps the current role. The coach
+    // speaks the application’s words instead, so no improvised supervisor line is heard and no state changes.
+    const switching = tag.kind === 'role' && keepRole && !!this.#open && tag.role !== this.#open.role;
+    if (tag.kind === 'planned' || switching) {
+      const lines = this.#open ? coachText.stayLines(this.#open.role)
+        : this.#phase === 'intro' ? coachText.plannedLines : coachText.sceneLines;
+      return { replace: (prefix + unsent(lines)).trim() };
+    }
     if (tag.kind === 'role') {
       let lead = '';
       if (this.#open?.role !== tag.role) {
