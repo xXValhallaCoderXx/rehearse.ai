@@ -435,3 +435,27 @@ for (const stage of ['opening', 'checkpoint'] as const) {
     assert.equal(p.kept.length, 0);
   });
 }
+
+// Re-review of 98c3f87: a pair named after the comma completes the comparison, so an explicit exit after it ends the
+// call. Each completed comparison alone is explained without an end frame; followed by an exit, it ends the call once.
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const [set, first, second] of [['words', 'stop', 'pause'], ['phrases', 'just a moment', 'I’m done'],
+    ['phrases', 'pause', 'I need to go']] as const) {
+    for (const comma of ['', ','] as const) {
+      const question = `Can you explain the difference between the two ${set}, ${first}${comma} and ${second}`;
+      test(`98c3f87 re-review: a completed comparison alone is explained and keeps the call open: ${stage}, ${question}?`, async t => {
+        const p = await call(t);
+        if (stage === 'checkpoint') await p.checkpoint();
+        await explainedThenStopped(p, question + '?');
+      });
+      for (const exit of [', and please end the call now?', ', and I need to go.']) {
+        test(`98c3f87 re-review: an exit after a completed comparison ends the call once: ${stage}, ${question}${exit}`, async t => {
+          const p = await call(t);
+          if (stage === 'checkpoint') await p.checkpoint();
+          await p.stop(question + exit);
+          assert.equal(p.kept.length, 0);
+        });
+      }
+    }
+  }
+}

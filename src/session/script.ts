@@ -128,7 +128,8 @@ function afterQuestion(sentence: string) {
     const segment = parts[i];
     if (endsWithControl.test(asked) && controlList.test(segment)) {
       asked += ' ' + segment;
-      comparing = false;
+      // A list of controls completes the comparison, including a pair named after a comma (“the two words, stop and pause”).
+      comparing = listing = false;
       continue;
     }
     // The words compared with a control are asked about, not said, so “I’m done”, “goodbye” or “I need to go” here is no
