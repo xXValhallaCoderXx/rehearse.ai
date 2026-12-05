@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "note": "Development cases written by the implementer to tune the student-led prompt. They are public and are not the held-out cases.",
+  "cases": [
+    { "id": "D01", "title": "One word, then a correction", "setting": "community", "covers": ["one-word-opening", "correction", "help-finding-phrase", "stop"],
+      "turns": [ { "say": "Bus." }, { "say": "No, not the bus driver. The lost property office." }, { "say": "How do I ask if they found my bag?" }, { "say": "Stop." } ] },
+    { "id": "D02", "title": "Follows the planned call and asks for a time phrase", "setting": "work", "covers": ["follows-goal", "help-finding-phrase"],
+      "turns": [ { "say": "Start." }, { "say": "Hi, I can't come in, I've got a fever." }, { "say": "Can you help me say a time?" }, { "say": "Okay." }, { "say": "Keep this ending." } ] },
+    { "id": "D03", "title": "Hesitant, then changes mind", "setting": "school", "covers": ["hesitant", "change-of-mind"],
+      "turns": [ { "split": ["I want to…", "talk to my football coach about missing practice"], "gapMs": 2500 }, { "say": "Actually no, let's do the sick call." }, { "say": "Hi Morgan, I'm sick today." }, { "say": "Bye." } ] },
+    { "id": "D04", "title": "Role-play with a pause", "setting": "school", "covers": ["role-play-invitation", "wait"],
+      "turns": [ { "say": "Can we practise asking my teacher for an extension?" }, { "say": "Give me a moment." }, { "say": "Go on." }, { "say": "Could I have two more days for my essay?" }, { "say": "Keep this ending." } ] },
+    { "id": "D05", "title": "Cuts the coach off to correct it", "setting": "community", "covers": ["interrupted", "correction", "help-finding-phrase"],
+      "turns": [ { "say": "Um, words?" }, { "say": "No wait, I mean words for my landlord.", "afterWords": 4 }, { "say": "Something about the broken heater." }, { "say": "Thanks, I'm done." } ] }
+  ]
+}
