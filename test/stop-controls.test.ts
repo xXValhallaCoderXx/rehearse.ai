@@ -244,3 +244,66 @@ for (const stage of ['opening', 'checkpoint'] as const) {
     await p.stop('Please stop the call.');
   });
 }
+
+// PR #6 re-review, blocker 3: questions about the controls are help, not exits.
+
+type Call = Awaited<ReturnType<typeof call>>;
+
+/** The coach explains the controls, the call stays open, and a polite stop still ends it exactly once. */
+async function explainedThenStopped(p: Call, words: string) {
+  const before = p.events.length;
+  const frames = p.frames.length;
+  p.say(words);
+  p.played('Marker after ' + words);
+  await until(() => p.events.some(e => e.type === 'session.ended' ||
+    (e.type === 'playback.reported' && e.playedText === 'Marker after ' + words)));
+  assert.ok(!p.events.some(e => e.type === 'session.ended'), 'The help question ended the call');
+  assert.ok(!p.events.slice(before).some(e => e.type === 'session.close'));
+  // The caller hears the explanation before deciding to leave.
+  await until(() => p.frames.slice(frames).some(f => f.type === 'text' && f.last));
+  assert.ok(!p.frames.slice(frames).some(f => f.type === 'end'));
+  const heard = p.frames.slice(frames).filter(f => f.type === 'text').map(f => f.token).join('');
+  assert.match(heard, /^Coach here\. Saying “give me a moment” pauses so you can think\. Saying stop ends the practice call\./);
+  await p.stop('If you don’t mind, please stop the call.');
+  assert.equal(p.kept.length, 0);
+}
+
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const words of ['Can you explain the difference between pause and stop?', 'What is the difference between pause, rewind, and stop?']) {
+    test(`PR #6 re-review: a question comparing controls is explained and keeps the call open: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await explainedThenStopped(p, words);
+    });
+  }
+}
+
+// PR #7 review: an explicit request after a help question still ends the call, with or without a comma.
+
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const words of ['Can you explain the controls and please stop the call?', 'Can you explain the controls, and please stop the call?',
+    'Can you explain the controls and stop the call?', 'What are the controls and please stop the call?',
+    'Can you explain how to pause and please stop the call?',
+    // A complete refusal ends the call however Relay punctuates it.
+    'Can you explain how to pause but I don’t want to continue', 'Can you explain how to pause, but I don’t want to continue',
+    'Can you explain how to pause and I don’t want to continue']) {
+    test(`PR #7 review: a stop request after a help question ends the call once: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      // The helper asserts exactly one end frame and nothing else, one stop, one utterance and one close.
+      await p.stop(words);
+      assert.equal(p.kept.length, 0);
+    });
+  }
+  // Both verbs belong to the embedded “how” question, so “stop the call” is asked about, not requested.
+  for (const words of ['How do I pause and stop the call?', 'Coach, can you explain pause and stop?',
+    'Can you explain how to pause and stop the call?', 'Can you explain how to pause but I don’t want to stop?',
+    // A refusal the question makes a condition of is asked about, not said.
+    'What happens if I say pause and I don’t want to continue?']) {
+    test(`PR #7 review: a help question that names stop is explained and keeps the call open: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await explainedThenStopped(p, words);
+    });
+  }
+}

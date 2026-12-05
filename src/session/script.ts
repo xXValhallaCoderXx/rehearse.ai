@@ -47,12 +47,60 @@ const requestTo = /^(?:(?:please|just|coach|morgan|i think|(?:can|could|may) (?:
 const exitAction = new RegExp(`^(?:(?:stop|quit|finish|exit|end)(?: (?:${sessionTarget.source}|practicing|rehearsing|doing this))?|leave ${sessionNoun.source}|(?:cancel|close) ${sessionTarget.source}|hang up(?: (?:on )?(?:the phone|${sessionTarget.source}))?|wrap (?:this up|it up|up)|call it (?:a day|quits))$`);
 const declineToContinue = new RegExp(`^i(?:(?: don't| do not| no longer) (?:want|wish) to|(?:'d| would) (?:rather not|prefer not to)| can't| cannot) (?:(?:continue|keep going|go on|carry on|keep (?:practicing|doing this)|practice)(?: (?:with )?${sessionTarget.source})?(?: (?:any ?more|any longer))?|do this (?:any ?more|any longer))$`);
 const finished = new RegExp(`^(?:(?:i'm|i am|we're|we are) (?:all )?(?:done|finished)(?: (?:with )?${sessionTarget.source})?|(?:(?:that's|that is) enough|(?:i've|i have) had enough)(?: (?:of )?${sessionTarget.source})?|i (?:need|have) to go|(?:i'm|i am) hanging up|no more|goodbye|bye)$`);
+/** A clause without its courtesy words, as the exit check reads it. */
+const requestIn = (clause: string) => clause.trim().replace(/^(?:(?:okay|ok|actually|sorry|please|thanks|thank you)\s+)+/, '')
+  .replace(/(?:\s+(?:right now|for now|for today|now|here|there|please|thanks|thank you))+$/, '').trim();
+/** A complete statement that the learner wants to leave (“I don’t want to continue”, “I’m done”). */
+const refusal = (request: string) => declineToContinue.test(request) || finished.test(request);
 const pauseAfterStop = /\bstop\s*[,—–-]?\s*(?:just )?(?:(?:(?:for|give me|i need) )?(?:a|one) (?:moment|sec(?:ond)?|minute)\b|(?:and |so )?(?:let me|i (?:can|need to)) (?:think|catch my breath)\b)/;
 
 // “If you don’t mind” softens a request. It does not make the request hypothetical.
 const politeCondition = /^\s*(?:(?:okay|ok|actually|sorry|so)[, ]+)?if (?:you (?:don't|do not|wouldn't|would not) mind|(?:that's|that is|it's|it is) (?:ok(?:ay)?|alright|all right|fine)(?: with you)?|possible|you (?:can|could|would|please)(?![\w'])|it's not too much trouble)\b[, ]*/;
 // A question about the controls (“what's the difference between pause and stop?”) asks for information.
 const infoQuestion = /^\s*(?:(?:okay|ok|actually|sorry|so|um+|uh+|wait)[, ]+)*(?:what|which|how(?! about)|why(?! (?:don't|do not) (?:we|i)| not)|where|who)\b/;
+const controlName = /(?:stop(?! by\b)|pause|rewind|try again|start over|thinking time|extra time|controls?|commands?)/;
+const controlsLead = /^(?:(?:okay|ok|sorry|so|coach|um+|uh+)[, ]+)*(?:what|which|how|(?:can|could) you (?:explain|tell me)|explain|if i say|(?:should|do|can) i say)\b/;
+const mentionsControl = new RegExp(`\\b${controlName.source}\\b`);
+/** The coach answers this as a question about the call controls (“can you explain pause and stop?”). */
+const asksAboutControls = (words: string) => controlsLead.test(words) && mentionsControl.test(words);
+// A list of controls (“pause, rewind, and stop”) continues the question that names them.
+const endsWithControl = new RegExp(`\\b${controlName.source}$`);
+const controlList = new RegExp(`^(?:(?:and|or) )?(?:the )?${controlName.source}(?: (?:and|or) (?:the )?${controlName.source})*$`);
+// Discourse words and a vocative can open a question (“coach, can you explain…”). They are not the question.
+const questionOpener = /^(?:(?:okay|ok|actually|sorry|so|coach|morgan|um+|uh+|wait)[, ]+)+/;
+// A request for an explanation can coordinate another request (“can you explain the controls and stop the call?”).
+// In a wh-question a coordinated verb stays in the question (“how do I pause and stop the call?”), and so it
+// does when the explanation asked for is itself a how-question (“can you explain how to pause and stop the call?”).
+const explanationRequest = /^(?:(?:can|could|would) you (?:please )?(?:explain|tell me)|(?:please )?(?:explain|tell me))\b(?! (?:to me )?how\b)/;
+// A complete refusal has its own subject, so it cannot be a second verb in the question. It stays in the question
+// only when the question has made it a condition (“what happens if I say pause and I don’t want to continue?”).
+const condition = /\b(?:if|when|whenever|once|in case|unless)\b/;
+
+/**
+ * The words after a question that form a separate request, or ''. The question runs through any list of
+ * the controls it names. A comma or dash ends it, and so does a coordinated request that is explicit
+ * (“and please stop the call”), a complete refusal (“but I don’t want to continue”), or that follows a request
+ * for an explanation.
+ */
+function afterQuestion(sentence: string) {
+  const question = sentence.trim().replace(questionOpener, '');
+  // Odd indices hold the comma or dash before each segment, or undefined after a bare “and” or “but”.
+  const parts = question.split(/\s*([,—–]+)\s*(?:(?:and|but)(?: then)?\s+)?|\s+(?:and|but)(?: then)?\s+/);
+  const coordinatesRequests = explanationRequest.test(question);
+  let asked = parts[0];
+  for (let i = 2; i < parts.length; i += 2) {
+    const segment = parts[i];
+    if (endsWithControl.test(asked) && controlList.test(segment)) {
+      asked += ' ' + segment;
+      continue;
+    }
+    const explicit = segment.replace(requestTo, '') !== segment || /\bplease$/.test(segment) ||
+      (refusal(requestIn(segment)) && !condition.test(asked));
+    if (parts[i - 1] || coordinatesRequests || explicit) return parts.filter((_, j) => j >= i && j % 2 === 0).join(', ');
+    asked += ' ' + segment;
+  }
+  return '';
+}
 
 function exitIntent(words: string) {
   let stop: boolean | undefined;
@@ -64,22 +112,22 @@ function exitIntent(words: string) {
       stop ??= false;
       continue;
     }
-    if (infoQuestion.test(sentence)) {
-      // The question runs to the next comma or dash. A separate request can follow it.
+    // Help comes before exit. A question the coach answers about the controls never ends the call.
+    if (infoQuestion.test(sentence) || asksAboutControls(sentence.trim())) {
+      // A separate request can follow the question in the same sentence.
       stop ??= false;
-      sentence = sentence.split(/\s*[,—–]+\s*/).slice(1).join(', ');
-      if (!sentence.trim()) continue;
+      sentence = afterQuestion(sentence);
+      if (!sentence) continue;
     }
     const clauses = sentence.replace(pauseAfterStop, () => { stop ??= false; return ' '; })
       .replace(/\b(don't|do not|never)\s*[,—–-]\s*/g, '$1 ')
       .split(/\s*(?:[,—–]+|\b(?:and|but|because)\b|\s+(?=i(?:'m| am) (?:not comfortable|uncomfortable|overwhelmed)))\s*/);
     for (const clause of clauses) {
-      const request = clause.trim().replace(/^(?:(?:okay|ok|actually|sorry|please|thanks|thank you)\s+)+/, '')
-        .replace(/(?:\s+(?:right now|for now|for today|now|here|there|please|thanks|thank you))+$/, '').trim();
+      const request = requestIn(clause);
       const action = request.replace(requestTo, '');
       const negation = /^(?:don't|do not|never|i (?:don't|do not) (?:want|need) to|i (?:can't|cannot|shouldn't|should not)) (.+)$/.exec(action);
       if (negation && exitAction.test(negation[1])) stop = false;
-      else if (exitAction.test(action) || declineToContinue.test(request) || finished.test(request)) stop = true;
+      else if (exitAction.test(action) || refusal(request)) stop = true;
     }
   }
   return stop;
@@ -374,21 +422,37 @@ export function sideAnswer(s: string) {
 
 /** A question about the call controls gets the coach’s explanation. */
 export function controlsAnswer(s: string) {
-  const words = normalize(s);
-  const asks = /^(?:(?:okay|ok|sorry|so|coach|um+|uh+)[, ]+)*(?:what|which|how|(?:can|could) you (?:explain|tell me)|explain|if i say|(?:should|do|can) i say)\b/.test(words);
-  if (!asks || !/\b(?:stop(?! by\b)|pause|rewind|try again|start over|thinking time|extra time|controls?|commands?)\b/.test(words)) return;
+  if (!asksAboutControls(normalize(s))) return;
   return 'Coach here. Saying “give me a moment” pauses so you can think. Saying stop ends the practice call. ' +
     'You can also say repeat, ask for extra thinking time, or say try again.';
 }
 
-const filler = /^(?:(?:okay|ok|thanks|thank you|so|well|and|actually|hmm+|um+|uh+|right|i see|got it)[,.!?… ]*)*$/;
-/** Answer each grounded side question and keep the learner’s other words for the scene. */
+const filler = /^(?:(?:okay|ok|thanks|thank you|so|well|and|actually|please|hmm+|um+|uh+|right|i see|got it)[,.!?… ]*)*$/;
+// A coordinated clause that opens another request or question (“…start, and can we leave tomorrow open?”).
+// Coordinated nouns (“start and end”, “my symptoms and a doctor’s note”) stay in one question.
+const nextClause = /(?:i|we|can|could|would|will|may|shall|should|let's|let us|leave|keep|make|how about|what about|maybe|perhaps|do|does|is|are|what|when|who|where|why|how)\b/;
+const coordinated = new RegExp(`(,?\\s+(?:and|but)(?: then)?\\s+(?=${nextClause.source})|,\\s+(?=${nextClause.source}))`);
+
+/** Answer each grounded side question and keep the learner’s other words, including a coordinated request, for the scene. */
 export function sideQuestions(s: string) {
   const answers: string[] = [];
   const rest: string[] = [];
+  const answer = (found?: string) => { if (found && !answers.includes(found)) answers.push(found); };
   for (const piece of normalize(s).split(/(?<=[.!?;])\s+|,?\s+(?=(?:actually|on second thought|scratch that|anyway)\b)/)) {
-    const answer = sideAnswer(piece);
-    if (answer) { if (!answers.includes(answer)) answers.push(answer); }
+    // Separators sit at odd indices. A side question answers only its own clause when one clause matches.
+    const parts = piece.split(coordinated);
+    const found = parts.map((part, i) => i % 2 ? undefined : sideAnswer(part));
+    if (parts.length > 1 && found.some(Boolean)) {
+      let kept = '';
+      for (let i = 0; i < parts.length; i += 2) {
+        if (found[i]) answer(found[i]);
+        else kept += (kept ? parts[i - 1] : '') + parts[i];
+      }
+      if (kept) rest.push(kept);
+      continue;
+    }
+    const whole = sideAnswer(piece);
+    if (whole) answer(whole);
     else rest.push(piece);
   }
   if (!answers.length) return { answer: '', rest: s };

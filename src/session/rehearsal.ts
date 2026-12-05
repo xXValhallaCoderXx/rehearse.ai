@@ -53,6 +53,8 @@ export class Rehearsal {
   #question?: PendingQuestion;
   /** Played words through the offered time in the reply that asks the pending offer. */
   #offerThrough?: string;
+  /** Morgan’s offer that a later reply superseded. Its earlier playback cannot settle a bare assent. */
+  #detoured?: PendingQuestion;
   #helpQuestion?: PendingQuestion;
   #explainedOption?: 'open' | 'time';
   #acceptingReply?: Speech;
@@ -108,6 +110,9 @@ export class Rehearsal {
   #say(speaker: Speech['speaker'], text: string, details: Partial<Pick<Speech, 'accepts' | 'recap' | 'coachAfter' | 'returnTo'>> = {}) {
     const speech = this.#new(speaker);
     Object.assign(speech, details, { text });
+    // Morgan asks only through #ask, #offer and #resumeOffer. Whatever she states here, such as a readback
+    // or an explanation of an option, is what a following “okay” answers, so it supersedes her offer.
+    if (speaker === 'morgan') this.#detour(this.#question);
     this.planned(speech, text);
     this.#output.speak(speech);
     return speech;
@@ -119,7 +124,7 @@ export class Rehearsal {
     else {
       this.#question = question;
       this.#offerThrough = offerThrough;
-      this.#helpQuestion = undefined;
+      this.#helpQuestion = this.#detoured = undefined;
     }
     this.#record({ type: 'question.asked', ...question });
   }
@@ -148,8 +153,18 @@ export class Rehearsal {
       'Only the assistant words in the dialogue have attributable playback. The application handles offers, agreements, and coaching.';
     speech.turn = { ref: speech.ref, sceneFacts, history, callerText };
     speech.coachAfter = coachAfter;
-    speech.returnTo = returnTo;
+    speech.returnTo = this.#detour(returnTo);
     this.#output.speak(speech);
+  }
+
+  /**
+   * A reply that is not Morgan’s question starts: a side answer or controls explanation that will return to
+   * the question, or a statement from Morgan. From now on her offer must be resumed and heard again, even if
+   * the reply is cut short. Coach housekeeping (“Of course. Take your time.”) leaves the offer standing.
+   */
+  #detour(returnTo?: PendingQuestion) {
+    if (returnTo?.expects === 'offer') this.#detoured = returnTo;
+    return returnTo;
   }
 
   #propose(proposal: TimeProposal) {
@@ -213,7 +228,9 @@ export class Rehearsal {
     const proposal = this.#proposal;
     if (!this.#kept && !this.#decision && proposal) {
       const question = this.#question;
+      // A late report of an offer that a detour has since superseded cannot establish that it was heard.
       if (proposal.by === 'morgan' && question?.expects === 'offer' && question.proposalSeq === proposal.seq &&
+          question !== this.#detoured &&
           question.playbackSeq === undefined && question.replyId === speech.ref.replyId && this.#offerThrough &&
           report.playedText.startsWith(this.#offerThrough)) {
         question.playbackSeq = seq;
@@ -265,7 +282,7 @@ export class Rehearsal {
       return this.#ask('morgan', 'choice', script.clarify, prefix);
     }
     if (question.expects === 'offer') {
-      if (this.#resumedUnheard(question) || (question.playbackSeq && resume)) return this.#resumeOffer(question, prefix);
+      if (this.#resumeNeeded(question) || (question.playbackSeq && resume)) return this.#resumeOffer(question, prefix);
       if (!question.playbackSeq) return this.#offer(prefix, distinguish);
       return this.#ask(question.speaker, 'offer', question.text, prefix,
         { proposalSeq: question.proposalSeq, playbackSeq: question.playbackSeq });
@@ -273,11 +290,16 @@ export class Rehearsal {
     this.#ask(question.speaker, question.expects, question.text, prefix);
   }
 
-  /** Morgan restated an offer she made earlier, and no playback of the restatement reached the time. */
-  #resumedUnheard(question?: PendingQuestion) {
+  /**
+   * Morgan must resume her offer, and the learner must hear the resumption through the time, before a bare
+   * assent counts: a later reply superseded the offer after it was heard, or Morgan restated an offer she
+   * made earlier and no playback of the restatement reached the time.
+   */
+  #resumeNeeded(question?: PendingQuestion) {
     const proposal = this.#proposal;
-    return question?.expects === 'offer' && question.playbackSeq === undefined && proposal?.by === 'morgan' &&
-      question.proposalSeq === proposal.seq && question.replyId !== proposal.replyId;
+    if (question?.expects !== 'offer' || proposal?.by !== 'morgan' || question.proposalSeq !== proposal.seq) return false;
+    if (question === this.#detoured && question.playbackSeq !== undefined) return true;
+    return question.playbackSeq === undefined && question.replyId !== proposal.replyId;
   }
 
   #repeat() {
@@ -359,7 +381,7 @@ export class Rehearsal {
 
   #controls(text: string) {
     if (this.#phase === 'intro') return this.#ask('coach', 'start', text + ' Would you like an example, or are you ready to start with Morgan?');
-    this.#say('coach', text, { returnTo: this.#question, coachAfter: this.#coachAfterDetour });
+    this.#say('coach', text, { returnTo: this.#detour(this.#question), coachAfter: this.#coachAfterDetour });
   }
 
   caller(raw: string) {
@@ -453,7 +475,7 @@ export class Rehearsal {
     if (side.answer && choice.kind === 'other' && !readBack && !explanation) return this.#recover(false, prefix);
     if (choice.kind === 'assent' && this.#helpQuestion) return this.#repeatQuestion(prefix, true, true);
     // “Okay” after a detour can acknowledge the detour. Morgan asks again until the restated offer is heard.
-    if (choice.kind === 'assent' && this.#resumedUnheard(pending)) return this.#repeatQuestion(prefix, true, true);
+    if (choice.kind === 'assent' && this.#resumeNeeded(pending)) return this.#repeatQuestion(prefix, true, true);
     if (choice.kind === 'readback' || (choice.kind === 'askTime' && this.#decision)) return readDecision();
     if (choice.kind === 'defer') {
       this.#decide({ outcome: 'deferred', utteranceSeq: seq });
@@ -471,7 +493,8 @@ export class Rehearsal {
     }
     const proposal = this.#proposal;
     const playbackSeq = pending?.expects === 'offer' && pending.proposalSeq === proposal?.seq ? pending.playbackSeq : undefined;
-    const heardOffer = proposal?.by === 'morgan' && playbackSeq !== undefined && !this.#decision && !this.#helpQuestion;
+    const heardOffer = proposal?.by === 'morgan' && playbackSeq !== undefined && !this.#decision && !this.#helpQuestion &&
+      !this.#resumeNeeded(pending);
     if (choice.kind === 'time') {
       const activeTime = this.#decision?.outcome === 'deferred' ? undefined : proposal?.time;
       const time = (activeTime && script.resolveTimeReference(choice.time, activeTime)) ?? choice.time;
