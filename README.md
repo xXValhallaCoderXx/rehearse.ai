@@ -64,7 +64,11 @@ PORT=3000 node --env-file=.env dist/server.js
 
 On the dedicated number, set the primary voice webhook (**A call comes in** in the legacy Console) to **HTTP POST** at `https://<public-host>/twilio/voice`. The TwiML supplies `wss://<public-host>/twilio/relay/` and the signed `/twilio/voice/end` callback. Use `npm start` on Railway with the hosted HTTPS origin and runtime secrets. [Twilio number configuration](https://www.twilio.com/docs/voice/quickstart/server)
 
-The AI greeting introduces Morgan and her four-o’clock offer. Each final utterance starts one streaming response. Speaking over Morgan interrupts playback. Saying “Stop, please” ends the rehearsal. Each call runs on one service process. A confirmed call end records `hangup`. After a socket close the service cancels speech immediately and waits up to 30 seconds for the signed callback before recording `transport_lost`.
+The coach offers an example or an immediate start. Tell Morgan you’re calling in sick to reach the checkpoint. Ask for a time, propose another, or leave tomorrow open. Ask “What did we decide?” to hear the current choice. After the coach’s reflection, say “Keep this ending” or “Try again.” Rewind restores the checkpoint and the caller’s preferred pace and thinking time. “Hold on” gives the caller the floor. “Stop, please” ends the call.
+
+Each connected call uses one service process. Full recap playback ends the rehearsal. A connected call without that confirmation ends 30 seconds after the first keep. After a socket disconnect, speech stops immediately and the service waits up to 30 seconds for the signed end callback. The live integration and the immutable REH-8 handoff are described in the [session contract](docs/session-contract.md#live-rehearsal).
+
+Run the scene and replay acceptance cases through a signed local webhook and WebSocket with `node --test test/rehearsal.test.ts`. The suite measures the split and straight-through turns with a fake responder and exercises the real 30-second recap deadline.
 
 Run the credential-free HTTP and WebSocket emulation with `node --test test/voice.test.ts`. Print one synthetic redacted trace with:
 

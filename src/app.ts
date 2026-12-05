@@ -7,14 +7,14 @@ import { WebSocketServer } from 'ws';
 import { createMorganResponder } from './model/morgan.ts';
 import { Calls } from './voice/calls.ts';
 import { redactedRecord } from './voice/relay.ts';
-import type { Observe, RelaySession, Respond } from './voice/relay.ts';
+import type { Observe, RelaySession, Respond, SceneOptions } from './voice/relay.ts';
 
 const voicePath = '/twilio/voice';
 const endPath = '/twilio/voice/end';
 const relayPath = '/twilio/relay/';
 const maxBytes = 64 * 1024;
 
-type Options = { publicBaseUrl?: string; authToken?: string; respond?: Respond; observe?: Observe; callbackGraceMs?: number };
+type Options = SceneOptions & { publicBaseUrl?: string; authToken?: string; respond?: Respond; observe?: Observe; callbackGraceMs?: number };
 
 function publicOrigin(value?: string) {
   if (!value) return;
@@ -42,7 +42,7 @@ export function createApp(options: Options = {}) {
   const observe: Observe = options.observe ?? (record =>
     console.log(JSON.stringify({ at: new Date().toISOString(), ...redactedRecord(record) })));
   const respond: Respond = options.respond ?? ((turn, signal) => createMorganResponder()(turn, signal));
-  const calls = new Calls(observe, respond, options.callbackGraceMs ?? 30_000);
+  const calls = new Calls(observe, respond, options.callbackGraceMs ?? 30_000, options);
   const sockets = new WebSocketServer({ noServer: true, clientTracking: false, maxPayload: maxBytes });
 
   function signed(request: IncomingMessage, externalUrl: string, params: ParsedUrlQuery, route: 'voice' | 'end' | 'relay') {

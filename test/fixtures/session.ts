@@ -4,8 +4,8 @@ import type {
 } from '../../src/session/contract.ts';
 import { fakeResponder } from '../../src/session/fake-responder.ts';
 
-export const checkpointLine =
-  'Thanks for letting me know. I’ll mark you out today. Could you check in later about tomorrow’s shift?';
+import { checkpointLine, recapWording } from '../../src/session/script.ts';
+export { checkpointLine };
 
 export type StreamingReply = {
   reply: PlannedReply;
@@ -193,11 +193,7 @@ export class FixtureSession {
     const utteranceSeq = this.caller(text);
     this.#keptAttemptId = this.attemptId;
     this.#record({ type: 'attempt.kept', attemptId: this.attemptId, utteranceSeq });
-    switch (this.#decision?.outcome) {
-      case 'agreed': this.#recap = `You agreed to check in at ${this.#decision.time}.`; break;
-      case 'deferred': this.#recap = 'Tomorrow is open.'; break;
-      default: this.#recap = 'I couldn’t confirm a check-in time.';
-    }
+    this.#recap = recapWording(this.#decision);
     return this.#plan(this.#recap, 'coach');
   }
 
