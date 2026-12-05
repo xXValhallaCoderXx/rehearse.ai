@@ -64,8 +64,9 @@ const controlList = new RegExp(`^(?:(?:and|or) )?(?:the )?${controlName.source}(
 // Discourse words and a vocative can open a question (“coach, can you explain…”). They are not the question.
 const questionOpener = /^(?:(?:okay|ok|actually|sorry|so|coach|morgan|um+|uh+|wait)[, ]+)+/;
 // A request for an explanation can coordinate another request (“can you explain the controls and stop the call?”).
-// In a wh-question a coordinated verb stays in the question (“how do I pause and stop the call?”).
-const explanationRequest = /^(?:(?:can|could|would) you (?:please )?(?:explain|tell me)|(?:please )?(?:explain|tell me))\b/;
+// In a wh-question a coordinated verb stays in the question (“how do I pause and stop the call?”), and so it
+// does when the explanation asked for is itself a how-question (“can you explain how to pause and stop the call?”).
+const explanationRequest = /^(?:(?:can|could|would) you (?:please )?(?:explain|tell me)|(?:please )?(?:explain|tell me))\b(?! (?:to me )?how\b)/;
 
 /**
  * The words after a question that form a separate request, or ''. The question runs through any list of

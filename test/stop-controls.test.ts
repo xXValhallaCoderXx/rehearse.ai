@@ -282,7 +282,8 @@ for (const stage of ['opening', 'checkpoint'] as const) {
 
 for (const stage of ['opening', 'checkpoint'] as const) {
   for (const words of ['Can you explain the controls and please stop the call?', 'Can you explain the controls, and please stop the call?',
-    'Can you explain the controls and stop the call?', 'What are the controls and please stop the call?']) {
+    'Can you explain the controls and stop the call?', 'What are the controls and please stop the call?',
+    'Can you explain how to pause and please stop the call?']) {
     test(`PR #7 review: a stop request after a help question ends the call once: ${stage}, ${words}`, async t => {
       const p = await call(t);
       if (stage === 'checkpoint') await p.checkpoint();
@@ -291,7 +292,9 @@ for (const stage of ['opening', 'checkpoint'] as const) {
       assert.equal(p.kept.length, 0);
     });
   }
-  for (const words of ['How do I pause and stop the call?', 'Coach, can you explain pause and stop?']) {
+  // Both verbs belong to the embedded “how” question, so “stop the call” is asked about, not requested.
+  for (const words of ['How do I pause and stop the call?', 'Coach, can you explain pause and stop?',
+    'Can you explain how to pause and stop the call?']) {
     test(`PR #7 review: a help question that names stop is explained and keeps the call open: ${stage}, ${words}`, async t => {
       const p = await call(t);
       if (stage === 'checkpoint') await p.checkpoint();
