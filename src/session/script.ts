@@ -75,6 +75,14 @@ const explanationRequest = /^(?:(?:can|could|would) you (?:please )?(?:explain|t
 // A complete refusal has its own subject, so it cannot be a second verb in the question. It stays in the question
 // only when the question has made it a condition (“what happens if I say pause and I don’t want to continue?”).
 const condition = /\b(?:if|when|whenever|once|in case|unless)\b/;
+// “Between” waits for a second term after a single term (“between pause”). A pair or set (“between the two controls”,
+// “between them”, “between the controls”) or an interval (“the pause between turns”) already names everything compared.
+// A bare plural can be a first term (“between pauses and stops”), so it still waits.
+const comparedSet = /^(?:(?:the|these|those|my|your|its|their|our)\s+)?(?:two|both|all|each|several|various|different|them|us|these|those)\b|^(?:the|these|those|my|your|its|their|our)\s+\w+s$|^(?:turns|tries|attempts|calls|sessions|sentences|words|questions|replies|answers)$/;
+function opensComparison(asked: string) {
+  const term = /\bbetween\s+(.+)$/.exec(asked)?.[1].trim();
+  return !!term && !comparedSet.test(term);
+}
 
 /**
  * The words after a question that form a separate request, or ''. The question runs through any list of
@@ -85,11 +93,13 @@ const condition = /\b(?:if|when|whenever|once|in case|unless)\b/;
 function afterQuestion(sentence: string) {
   const question = sentence.trim().replace(questionOpener, '');
   // Odd indices hold the comma or dash before each segment, or undefined after a bare “and” or “but”.
-  const parts = question.split(/\s*([,—–]+)\s*(?:(?:and|but)(?: then)?\s+)?|\s+(?:and|but)(?: then)?\s+/);
+  const separator = /\s*([,—–]+)\s*(?:(?:and|but)(?: then)?\s+)?|\s+(?:and|but)(?: then)?\s+/;
+  const parts = question.split(separator);
+  const joins = [...question.matchAll(new RegExp(separator, 'g'))].map(match => match[0].trim());
   const coordinatesRequests = explanationRequest.test(question);
   let asked = parts[0];
   // “Between X” still needs its second term. A list of controls after it supplies one.
-  let comparing = /\bbetween\b/.test(asked);
+  let comparing = opensComparison(asked);
   for (let i = 2; i < parts.length; i += 2) {
     const segment = parts[i];
     if (endsWithControl.test(asked) && controlList.test(segment)) {
@@ -97,14 +107,15 @@ function afterQuestion(sentence: string) {
       comparing = false;
       continue;
     }
-    // The words compared with a control are asked about, not said, so “I’m done” or “goodbye” here is no exit.
-    if (comparing && parts[i - 1] === undefined) {
+    // The words compared with a control are asked about, not said, so “I’m done” or “goodbye” here is no exit. Only a
+    // bare “and” joins the second term, and an explicit request (“and please stop the call”) is never one.
+    const explicitRequest = segment.replace(requestTo, '') !== segment || /\bplease$/.test(segment);
+    if (comparing && parts[i - 1] === undefined && /^(?:and)(?: then)?$/.test(joins[i / 2 - 1]) && !explicitRequest) {
       asked += ' and ' + segment;
       comparing = false;
       continue;
     }
-    const explicit = segment.replace(requestTo, '') !== segment || /\bplease$/.test(segment) ||
-      (refusal(requestIn(segment)) && !condition.test(asked));
+    const explicit = explicitRequest || (refusal(requestIn(segment)) && !condition.test(asked));
     if (parts[i - 1] || coordinatesRequests || explicit) return parts.filter((_, j) => j >= i && j % 2 === 0).join(', ');
     asked += ' ' + segment;
   }

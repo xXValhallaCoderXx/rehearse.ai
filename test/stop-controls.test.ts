@@ -333,3 +333,30 @@ for (const stage of ['opening', 'checkpoint'] as const) {
     });
   }
 }
+
+// Re-review of 84f2d8c: “between” waits for a second term only after a single term. A pair or set (“the two
+// controls”, “them”) or an interval (“between turns”) is already complete, “but” never joins a second term, and an
+// explicit request is never one. After it, the request or refusal ends the call.
+for (const stage of ['opening', 'checkpoint'] as const) {
+  for (const words of ['Can you explain the difference between the two controls and please stop the call?',
+    'How long is the pause between turns but please stop the call now.',
+    'What’s the difference between the two controls and I don’t want to continue',
+    'What’s the difference between pause and please end the call?',
+    'How long is the pause between turns and I don’t want to continue']) {
+    test(`84f2d8c re-review: an exit after a complete comparison ends the call once: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await p.stop(words);
+      assert.equal(p.kept.length, 0);
+    });
+  }
+  // A single first term, with or without “the”, still takes the words after “and” as its second term.
+  for (const words of ['What’s the difference between the pause and I’m done?', 'Can you explain the difference between the two controls?',
+    'How long is the pause between turns?']) {
+    test(`84f2d8c re-review: a comparison question is explained and keeps the call open: ${stage}, ${words}`, async t => {
+      const p = await call(t);
+      if (stage === 'checkpoint') await p.checkpoint();
+      await explainedThenStopped(p, words);
+    });
+  }
+}
