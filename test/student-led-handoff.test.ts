@@ -171,6 +171,87 @@ test('“Could you practise being the librarian before I call Morgan?” keeps t
   assert.deepEqual(roles(p), ['the librarian']);
 });
 
+// Review of 68c61eb: a purpose after the request belongs to it across a comma or a filler, so the coach demonstrates.
+// “For me” after a switch is only polite, and the switch still happens once.
+for (const words of ['Could you call Morgan so I can hear how it goes?', 'Could you call Morgan, so I can hear how it goes?',
+  'Could you call Morgan, um, so I can hear how it goes?']) {
+  test(`a demonstration request goes to the coach, and “Could you call Morgan for me?” switches once: “${words}”`, async t => {
+    const p = await candidate(t, [...librarian, '[coach] Sure. Morgan would answer, then you’d say you’re sick. Want to try it?']);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply(words), 'Coach here. Sure. Morgan would answer, then you’d say you’re sick. Want to try it?');
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 0);
+    assert.ok(!heard(p, 'What’s up?'));
+    assert.equal(await p.reply('Could you call Morgan for me?'), morganOpening);
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 1);
+  });
+}
+
+// Review of 68c61eb: a possessive names someone else. “Can you be Morgan?” still starts the scene once.
+for (const words of ['Can you be Morgan’s assistant?', 'Can you act as Morgan’s receptionist?']) {
+  test(`“${words}” goes to the coach, and “Can you be Morgan?” starts the scene once`, async t => {
+    const p = await candidate(t, [...librarian, '[coach] I can’t play Morgan’s team, but I can help you plan what to say. Want that?']);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply(words), 'Coach here. I can’t play Morgan’s team, but I can help you plan what to say. Want that?');
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 0);
+    assert.ok(!heard(p, 'What’s up?'));
+    assert.equal(await p.reply('Can you be Morgan?'), morganOpening);
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 1);
+  });
+}
+
+// If the coach then proposes to play Morgan’s assistant, that role is still named for Morgan, with either apostrophe, so
+// the application keeps the librarian and no improvised line from Morgan’s office is heard.
+for (const tag of ['[role: Morgan’s assistant]', '[role: Morgan\'s receptionist]']) {
+  test(`after “Can you be Morgan’s assistant?”, the model’s ${tag} is stopped at the role boundary`, async t => {
+    const p = await candidate(t, [...librarian, `${tag} Hello, Morgan’s office. How can I help?`, '[role: librarian] Which book is it?']);
+    await roleplay(p);
+    const reply = await p.reply('Can you be Morgan’s assistant?');
+    assert.equal(reply, 'We’ll stay with the librarian. Say “call Morgan” when you want the planned practice.');
+    assert.match(p.voice() ?? '', coachVoice);
+    assert.ok(!heard(p, 'Morgan’s office'));
+    assert.deepEqual(p.events.filter(e => e.type === 'guard.replaced').map(e => e.claim), ['role']);
+    assert.equal(openings(p), 0);
+    assert.deepEqual(roles(p), ['the librarian']);
+    p.played(reply);
+    assert.equal(await p.reply('Okay. Can I keep my book longer?'), 'Which book is it?');
+    assert.deepEqual(roles(p), ['the librarian']);
+  });
+}
+
+// Review of 68c61eb: articles, infinitives and prepositions in a direct request, as 2da97a7 accepted them.
+for (const words of ['Could we start a call with Morgan?', 'Can I try to call Morgan now?', 'Can I practise speaking with Morgan?',
+  'Start the call with Morgan.', 'Can I practise speaking to Morgan?']) {
+  test(`“${words}” starts Morgan once, without the model`, async t => {
+    const p = await candidate(t, librarian);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply(words), morganOpening);
+    assert.equal(p.turns.length, asked);
+    assert.equal(openings(p), 1);
+    assert.equal(p.lastPlanned().speaker, 'morgan');
+  });
+}
+
+// Requests 68c61eb accepted still switch once: a clause can end in “so”, a possessive can name the call, a purpose can
+// be the learner’s own, and “for me” can start a remark.
+for (const words of ['I guess so, call Morgan.', 'Let’s do Morgan’s call.', 'Could you switch to Morgan so I can see how I do?',
+  'Can you talk to Morgan? For me it’s the hardest one.']) {
+  test(`“${words}” still starts Morgan once, without the model`, async t => {
+    const p = await candidate(t, librarian);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply(words), morganOpening);
+    assert.equal(p.turns.length, asked);
+    assert.equal(openings(p), 1);
+  });
+}
+
 // Review of f87516f: a request the learner is quoting is a question about it, with or without punctuation.
 for (const question of ['After I say “can we call Morgan”, what happens?', 'After I say can we call Morgan, what happens?',
   'After I say can we call Morgan what happens']) {

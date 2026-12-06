@@ -42,7 +42,8 @@ test('the tag is resolved before any word is released and never reaches the call
 });
 
 test('a role named for Morgan or the supervisor is the planned character, which the model may not play', () => {
-  for (const label of ['Morgan', 'the shift supervisor', 'your supervisor', 'Supervisor Morgan', 'my boss'])
+  for (const label of ['Morgan', 'the shift supervisor', 'your supervisor', 'Supervisor Morgan', 'my boss', 'Morgan’s assistant', 'Morgan\'s receptionist',
+    'the supervisor’s assistant'])
     assert.deepEqual(parseTag(`[role: ${label}] Hi`, false)?.tag, { kind: 'planned' }, label);
   assert.deepEqual(parseTag('[role: the librarian] Hi', false)?.tag, { kind: 'role', role: 'the librarian' });
 });
@@ -64,6 +65,8 @@ test('a malformed tag falls back to the coach', () => {
   assert.deepEqual(parseTag('[role: the' + ' very'.repeat(10), false)?.tag, { kind: 'coach' });
   assert.deepEqual(parseTag('', true)?.tag, { kind: 'coach' });
   assert.deepEqual(parseTag('[role: “librarian”] Yes?', false)?.tag, { kind: 'role', role: 'the librarian' });
+  assert.deepEqual(parseTag('[role: \'librarian\'] Yes?', false)?.tag, { kind: 'role', role: 'the librarian' });
+  assert.deepEqual(parseTag('[role: Mr O’Brien] Yes?', false)?.tag, { kind: 'role', role: 'the Mr O\'Brien' });
   assert.deepEqual(parseTag('[role: the coach] Hi.', false)?.tag, { kind: 'role', role: 'the other coach' });
   assert.deepEqual(parseTag('[role: football coach] Hi.', false)?.tag, { kind: 'role', role: 'the football coach' });
 });
@@ -113,7 +116,12 @@ test('choosing the planned practice, declining it, and asking about it are told 
     'before we\'re done can we call morgan?', 'before we are done can we call morgan?', 'before we\'re done, can we call morgan?',
     'after i say goodbye can we call morgan?', 'after i say goodbye, can we call morgan?', 'could, um, you switch to morgan now?',
     'can um i practise telling my supervisor now?', 'would you start the call with morgan?', 'could you do the sick call with me?',
-    'can you call morgan for me?', 'could you switch to morgan for me?', 'can you be morgan?'])
+    'can you call morgan for me?', 'could you switch to morgan for me?', 'can you be morgan?', 'could you call morgan, for me?',
+    'could we start a call with morgan?', 'can i try to call morgan now?', 'can i practise speaking with morgan?', 'let\'s start a role play with morgan.',
+    'can we have a go with morgan?', 'can i rehearse the call with my supervisor?', 'call morgan\'s phone.', 'i guess so, call morgan.',
+    'i hope so, let\'s call morgan.', 'even so, let\'s call morgan.', 'i\'m ready so, let\'s do the sick call.', 'let\'s do morgan\'s call.',
+    'can we go back to morgan\'s scene?', 'let\'s do the supervisor\'s call.', 'could you switch to morgan so i can see how i do?',
+    'let\'s do morgan\'s now.', 'can you talk to morgan? for me it\'s the hardest one.'])
     assert.ok(wantsPlannedPractice(words), words);
   for (const words of ['don\'t switch to morgan yet. stay with the librarian.', 'not yet, morgan later.', 'what could i say to my supervisor?',
     'should i stay here or call morgan?', 'should i stay here, or call morgan?', 'can we stay here, or call morgan?', 'call morgan, no.',
@@ -125,6 +133,9 @@ test('choosing the planned practice, declining it, and asking about it are told 
     'can you tell me what to say to morgan?', 'what would you say to morgan?', 'could you try saying my opening line to morgan for me?',
     'could you practise being the librarian before i call morgan?', 'after i say, can we call morgan, what happens?',
     'could you do the sick call for me?', 'could you call morgan so i can hear how it goes?', 'after i ask her, can we call morgan, what does she say?',
+    'could you call morgan, so i can hear how it goes?', 'could you call morgan? so i can hear how it goes.', 'can you be morgan\'s assistant?',
+    'can you act as morgan\'s receptionist?', 'could you play my supervisor\'s assistant?', 'can i try to be morgan?', 'let\'s call morgan\'s assistant.',
+    'could you call morgan so i can listen?', 'could you call morgan, for me to hear?',
     'i\'m not ready to call morgan yet.', 'i can\'t call morgan yet.', 'i won\'t call morgan now.', 'i don\'t want to, um, call morgan.',
     'i don\'t want to… call morgan.', 'call morgan. no, wait, not yet.', 'what do i say? okay, maybe not morgan yet.',
     'what do i say when i call morgan?', 'how do i start the call with morgan?', 'should i call morgan now?', 'i want to try the library'])

@@ -84,6 +84,9 @@ const trailing = /(?:\s+(?:actually|really|just|honestly|like))+$/;
 // An auxiliary that opens a question or a request needs the rest of it, alone or with its subject: “Can, um, I practise
 // telling my supervisor?”, “Could um you switch to Morgan?”. After a subject it can be complete: “Yes I can, call Morgan.”
 const opener = /^(?:(?:so|okay|ok|well|oh|actually|and|but|then|now)\s+)*(?:can|could|would|will|shall|may|might|should|must|do|does|did|is|are|am|let|let's|let us|how about|what about)(?:\s+(?:i|we|you|me|us))?$/;
+// A purpose continues across a comma or a filler: “Could you call Morgan so, uh, I can hear how it goes?”. Elsewhere a
+// clause can end in “so”: “I guess so, call Morgan.”
+const purposeOpen = (clause: string, next: string) => /\bso(?: that)?$/.test(clause) && /^i (?:can|could)\b/.test(next);
 const breaksOff = (clause: string) => {
   const core = clause.replace(trailing, '');
   return unfinished.test(core) || opener.test(core);
@@ -101,22 +104,37 @@ const adverb = String.raw`(?:(?:now|just|please|actually|really|maybe|then|go ah
 const askLead = String.raw`(?:let's|let us|(?:can|could|may|shall) (?:i|we))`;
 const learnerLead = String.raw`(?:${askLead}|let me|i(?:'d| would) (?:really )?(?:like|prefer|love) to|i(?:'d| would) rather|i (?:just |really |actually )?(?:want|need) to|i wanna|i(?:'m| am) ready to|i(?:'ll| will)|(?:i|we) should)`;
 const coachLead = String.raw`(?:can|could|would|will) you`;
-const learnerVerb = String.raw`(?:start|do|try|go back to|back to|go to|switch to|move on to|talk to|speak to|call|ring|phone|practi[cs]e|take me to|put me through to)`;
-const gerund = String.raw`(?:(?:telling|calling|phoning|ringing|talking to|speaking to|asking)\s+)?`;
-const frame = String.raw`(?:(?:it|this|that|(?:the|my|our|this|that) (?:(?:phone|practice|sick|planned|prepared) )?(?:call|practice|scene|role-?play|conversation|one))\s+)?`;
-const object = String.raw`${frame}(?:(?:with|to)\s+)?${plannedPractice}\b`;
-const sickCall = String.raw`(?:call|ring|phone) in sick (?:to|with) ${plannedPractice}\b`;
-const suggestion = String.raw`(?:how|what) about (?:(?:we|i)\s+${adverb}${learnerVerb}|calling|phoning|ringing|trying|doing|starting|switching to|going back to|moving on to|practi[cs]ing|talking to|speaking to)\s+${gerund}${object}`;
-const learnerRequest = new RegExp(String.raw`^(?:${filler}\s+)*(?:${suggestion}|(?:${learnerLead}\s+)?${adverb}(?:${learnerVerb}\s+${gerund}${object}|${sickCall}))`);
+const learnerVerb = String.raw`(?:start|begin|do|try|go back to|back to|go to|switch to|move on to|(?:talk|speak) (?:to|with)|call|ring|phone|practi[cs]e|rehearse|role[- ]?play|take me to|put me through to)`;
+// A verb that leads into the request: “Can I try to call Morgan?”, “Let’s go and call Morgan”.
+const leadIn = String.raw`(?:(?:try|go|get|be able) (?:to|and)\s+)?`;
+const gerund = String.raw`(?:(?:telling|calling|phoning|ringing|(?:talking|speaking) (?:to|with)|asking|practi[cs]ing)\s+)?`;
+const frame = String.raw`(?:(?:it|this|that|(?:the|a|an|another|some|my|our|this|that) (?:(?:phone|practice|sick|planned|prepared|quick|short|new) )?(?:call|practice|scene|role[- ]?play|conversation|one))\s+)?`;
+// The planned practice itself. A possessive names someone else (“Morgan’s assistant”), unless it names the call or the
+// practice, or no noun follows it: “Morgan’s phone”, “the supervisor’s call”, “Let’s do Morgan’s now”.
+const ownNoun = String.raw`(?:phone|number|mobile|cell|line|office|desk|voicemail|call|practice|scene|role[- ]?play|conversation|exercise|part|turn|bit|one)`;
+const afterOwner = String.raw`(?:${ownNoun}|now|please|again|first|today|then|instead|for|so|with|too|and|or|but|yet|later|right|as|to|if|when|before|after|actually|okay|ok|maybe|just|thanks|thank)`;
+const target = String.raw`${plannedPractice}(?!'s\s+(?!${afterOwner}\b)\w)\b`;
+const object = String.raw`${frame}(?:(?:with|to)\s+)?${target}`;
+const sickCall = String.raw`(?:call|ring|phone) in sick (?:to|with) ${target}`;
+const suggestion = String.raw`(?:how|what) about (?:(?:we|i)\s+${adverb}${learnerVerb}|calling|phoning|ringing|trying|doing|starting|switching to|going back to|moving on to|practi[cs]ing|(?:talking|speaking) (?:to|with))\s+${gerund}${object}`;
+// “Can I have a go with Morgan?”, “Can we have a quick call with my supervisor?”.
+const haveA = String.raw`have (?:a|another) (?:(?:quick|short|practice) )?(?:go|try|turn|chat|call|practice|conversation|role[- ]?play) (?:with|to|at) (?:calling\s+)?${target}`;
+// After a lead-in, telling or reaching Morgan is the planned call too: “Can I try to tell Morgan?”.
+const triedTarget = String.raw`(?:try|go|be able) (?:to|and)\s+(?:tell|get to)\s+${target}`;
+const learnerRequest = new RegExp(String.raw`^(?:${filler}\s+)*(?:${suggestion}|(?:${learnerLead}\s+)?${adverb}(?:${triedTarget}|${leadIn}(?:${learnerVerb}\s+(?:again\s+)?${gerund}${object}|${sickCall}|${haveA})))`);
 // Asked of the coach, the verb says what the coach would do. A switch counts, and “for me” after it is only polite:
 // “Could you switch to Morgan for me?”, “Can you call Morgan for me?”. Doing the practice counts too (“Could you do the
 // sick call?”, “Can you be Morgan?”), unless the learner wants it done in their place: “…for me”, “…so I can hear”. A
 // request to say or show something is a request for words: “Could you try saying my opening line to Morgan for me?”.
-const switchVerb = String.raw`(?:start|go back to|back to|go to|switch to|move on to|take me to|put me through to|connect me (?:to|with)|call|ring|phone)`;
-const jointVerb = String.raw`(?:do|try|practi[cs]e|start|talk to|speak to)`;
+const switchVerb = String.raw`(?:start|begin|go back to|back to|go to|switch to|move on to|take me to|put me through to|connect me (?:to|with)|call|ring|phone)`;
+const jointVerb = String.raw`(?:do|try|practi[cs]e|rehearse|role[- ]?play|start|begin|(?:talk|speak) (?:to|with))`;
 const playVerb = String.raw`(?:be|play|act as|pretend to be)`;
-const inMyPlace = String.raw`\b(?:instead of me|so i can hear|to show me|for me to hear)\b`;
-const coachRequest = new RegExp(String.raw`^(?:${filler}\s+)*${coachLead}\s+${adverb}(?:${switchVerb}\s+${object}(?!.*${inMyPlace})|${jointVerb}\s+${gerund}${object}(?!.*(?:\bfor me\b|${inMyPlace}))|${playVerb}\s+${plannedPractice}\b)`);
+const inMyPlace = String.raw`\b(?:instead of me|so (?:that )?i (?:can|could) (?:hear|listen|watch|copy)|to show me|for me to (?:hear|listen|watch|copy))\b`;
+const coachRequest = new RegExp(String.raw`^(?:${filler}\s+)*${coachLead}\s+${adverb}${leadIn}(?:${switchVerb}\s+(?:again\s+)?${object}(?!.*${inMyPlace})|(?:${jointVerb}\s+(?:again\s+)?${gerund}${object}|${haveA})(?!.*(?:\bfor me\b|${inMyPlace}))|${playVerb}\s+${target})`);
+// A purpose or a beneficiary after a request belongs to it, after a comma or a full stop too: “Could you call Morgan, so
+// I can hear how it goes?”, “Could you do the sick call? For me?”.
+// “For me” on its own, though: in “Can you talk to Morgan? For me it’s the hardest one” it starts a remark.
+const purpose = /^(?:(?:for me|instead of me)(?: (?:please|thanks|now))?$|so (?:that )?i (?:can|could)\b|to show me\b|for me to (?:hear|listen|watch|copy)\b)/;
 // After a time preface, an asked request still counts: “Before we’re done can we call Morgan?”, “After I say goodbye can
 // we call Morgan?”. Words the learner is quoting do not: the request then sits right after “say”, “ask” or the like, or
 // after an opening quotation mark. “After I say ‘can we call Morgan’, what happens?” is a question for the coach.
@@ -166,7 +184,7 @@ function sentences(words: string) {
     }
     for (const segment of piece.split(markerSplit).map(part => part.trim()).filter(Boolean)) {
       const last = current?.clauses.at(-1);
-      const open = last !== undefined && breaksOff(last);
+      const open = last !== undefined && (breaksOff(last) || purposeOpen(last, segment));
       if (!current || last === undefined || (edge === 'sentence' && !(paused && open))) {
         current = { clauses: [segment], question: false };
         built.push(current);
@@ -209,17 +227,20 @@ const retraction = new RegExp(String.raw`^(?:(?:actually|oh|sorry|okay|ok)\s+)*$
  */
 function switchIntent(words: string): 'choose' | 'decline' | undefined {
   let intent: 'choose' | 'decline' | undefined;
-  for (const { clauses, asking, question } of sentences(words)) {
+  const turn = sentences(words);
+  for (const [n, { clauses, asking, question }] of turn.entries()) {
     let inQuestion = asking;
     let quoted = false;
     for (const [i, clause] of clauses.entries()) {
       const isQuoted = quoted;
       quoted = quotesNext.test(clause);
       if (isQuoted) continue;
+      const next = clauses[i + 1] ?? turn[n + 1]?.clauses[0] ?? '';
+      const asked = purpose.test(next) ? `${clause} ${next}` : clause;
       if (inQuestion && (abandoned.test(clause) || (!question && correction.test(clause) && clauses.slice(i).some(requests)))) inQuestion = false;
       if (inQuestion) continue;
       if (stayClause.test(clause) || declineClause.test(clause)) intent = 'decline';
-      else if (!questionClause.test(clause) && !/\bor\b/.test(clause) && requests(clause)) intent = 'choose';
+      else if (!questionClause.test(clause) && !/\bor\b/.test(clause) && requests(asked)) intent = 'choose';
       else if (intent === 'choose' && retraction.test(clause)) intent = 'decline';
     }
   }
@@ -249,7 +270,8 @@ export function parseTag(text: string, final: boolean): { tag: CoachTag; rest: s
   if (close < 0) return start.length > 48 || final ? { tag: { kind: 'coach' }, rest: start.replace(/^\[[^\s]*\s*/, '') } : undefined;
   const label = start.slice(1, close).trim();
   const rest = start.slice(close + 1);
-  const role = /^role\s*:\s*(.+)$/i.exec(label)?.[1].replace(/["“”‘’]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  // Quotation marks go; an apostrophe inside a word stays, so “Morgan’s assistant” is still named for Morgan.
+  const role = /^role\s*:\s*(.+)$/i.exec(label)?.[1].replace(/[‘’]/g, "'").replace(/["“”]|(?<!\w)'|'(?!\w)/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
   if (!role) return { tag: { kind: 'coach' }, rest };
   if (plannedCharacter.test(role)) return { tag: { kind: 'planned' }, rest };
   // A bare “coach” would sound like the practice coach, so the role is named apart from it.
