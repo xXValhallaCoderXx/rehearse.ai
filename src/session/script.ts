@@ -232,13 +232,22 @@ const reasonThenHold = new RegExp(String.raw`${pauseLead}(${awayReason})[,.;:!�
 const hour = String.raw`(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|\d{1,2}(?::\d\d)?)(?: o'clock| ?[ap]\.?m\.?)?`;
 const answerPhrase = new RegExp(String.raw`\b(?:yes|yeah|yep|sure|(?:at )?${hour} (?:works|is (?:fine|good|ok(?:ay)?)|sounds good|then)|leave (?:it|tomorrow) open)\b`);
 // The scene reads any doubt as uncertain, including doubt about the errand (“to see if my card is there”, “maybe it’s in
-// my bag”). Only a reply that is nothing but doubt or a no answers Morgan: “…, actually no”, “…, not sure”.
+// my bag”). Doubt answers Morgan when it is nothing but doubt or a no (“…, actually no”, “…, not sure”), or when it is
+// about Morgan’s question: without the hedge, “actually I might be able to call at four” names a time. The scene still
+// hears the learner’s own tentative words, so it clarifies and infers no agreement.
+const hedge = /\b(?:might|may|could)(?: probably)?(?: be able to)?\b/g;
+const softener = /\b(?:maybe|probably|perhaps|possibly|i think|i guess)\b\s*/g;
 const unsureReply = new RegExp(String.raw`^(?:(?:actually|oh|well|so|and|but|um+|uh+)\s+)*(?:no|nope|no thanks|not yet|maybe(?: not| (?:at )?${hour})?|probably(?: not)?|(?:i'm |i am )?not sure(?: about (?:at )?${hour})?|i don't know|i dunno|dunno)$`);
 function answers(clause: string) {
   if (answerPhrase.test(clause)) return true;
   const { choice, readBack, explanation } = sceneTurn(clause, { expectsTime: true });
   if (readBack || explanation) return true;
-  if (choice.kind === 'uncertain') return unsureReply.test(clause.trim());
+  if (choice.kind === 'uncertain') {
+    if (unsureReply.test(clause.trim())) return true;
+    const plain = clause.replace(hedge, 'can').replace(softener, '').replace(/\s+/g, ' ').trim();
+    const kind = sceneTurn(plain, { expectsTime: true }).choice.kind;
+    return kind !== 'other' && kind !== 'uncertain';
+  }
   return choice.kind !== 'other';
 }
 function holdForReason(s: string) {

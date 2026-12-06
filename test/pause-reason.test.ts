@@ -48,7 +48,8 @@ test('a pause names something away from the call; a question, a correction or sc
     'Hold on, I’m looking for my card.', 'Hold on, I need to find my card, it’s in my bag.', 'Hold on, I need to find my card, the two blue ones.',
     'Hold on, I need to check my calendar for tomorrow.', 'Hold on, I need to open the door.', 'One sec, gotta find my card.',
     'Hold on, I need to find my card, no wait, it’s in my bag.', 'Hold on, I need to check my bag to see if my card is there.',
-    'Hold on, I need to find my card, maybe it’s in my bag.'])
+    'Hold on, I need to find my card, maybe it’s in my bag.', 'Hold on, I need to find my card, I might have two cards.',
+    'Hold on, I need to find my card, maybe I left it at home.'])
     assert.ok(pauseRequested(normalize(words)), words);
   for (const words of ['I had to wait for the bus.', 'Wait, I need to check in at five.', 'Hold on, can I change that to five?',
     'Wait, what do you mean?', 'Wait, I’m sick today.', 'Hold on, I need to get to school by five.', 'I need to find my card.',
@@ -59,7 +60,8 @@ test('a pause names something away from the call; a question, a correction or sc
     'Wait, I need to check my schedule, actually I can call at four.', 'Wait, I need to check my schedule, actually I can call at five.',
     'Wait, I need to check my schedule, I can do four.', 'Hold on, I need to check, leave it open.',
     'Wait, I need to check my schedule, actually no.', 'Wait, I need to check my schedule. Actually no.', 'Wait, I need to check my schedule, no.',
-    'Wait, I need to check my schedule, not sure.'])
+    'Wait, I need to check my schedule, not sure.', 'Wait, I need to check my schedule, actually I might be able to call at four.',
+    'Wait, I need to check my schedule, maybe I can call at four.'])
     assert.ok(!pauseRequested(normalize(words)), words);
   // The stop rules keep their own, unchanged hold check.
   for (const words of pauses) assert.ok(!holdRequested(normalize(words)) && !stopRequested(normalize(words), '', false), words);
@@ -180,23 +182,25 @@ describe(`ordinary turns that mention waiting stay dialogue (${arm} arm)`, { con
     });
   }
 
-  // Review of 94c0ebe: a negative reply after the reason is an answer too. The scene asks for clarification once, and no
-  // time or agreement is inferred, with either punctuation.
-  it('Morgan’s scene: “…, actually no.” and “…. Actually no.” get the same single clarification and no decision', async t => {
-    const replies: string[] = [];
-    for (const words of ['Wait, I need to check my schedule, actually no.', 'Wait, I need to check my schedule. Actually no.']) {
-      const p = await heardFour(t);
-      const started = p.events.filter(e => e.type === 'reply.planned').length;
-      const reply = await p.reply(words);
-      assert.ok(reply.length > 0, `the scene answers “${words}”`);
-      await delay(300);
-      assert.equal(p.events.filter(e => e.type === 'reply.planned').length, started + 1, `one reply to “${words}”`);
-      assert.deepEqual(p.decisions(), [], `no decision for “${words}”`);
-      assert.ok(!p.events.some(e => e.type === 'time.proposed' && e.by === 'caller'), `no time inferred from “${words}”`);
-      replies.push(reply);
-    }
-    assert.equal(replies[0], replies[1]);
-  });
+  // Reviews of 94c0ebe and f87516f: a negative or tentative reply after the reason is an answer too. The scene asks for
+  // clarification once, and no time or agreement is inferred, with either punctuation.
+  for (const [answer, Answer] of [['actually no.', 'Actually no.'], ['actually I might be able to call at four.', 'Actually I might be able to call at four.']]) {
+    it(`Morgan’s scene: “…, ${answer}” and “…. ${Answer}” get the same single clarification and no decision`, async t => {
+      const replies: string[] = [];
+      for (const words of [`Wait, I need to check my schedule, ${answer}`, `Wait, I need to check my schedule. ${Answer}`]) {
+        const p = await heardFour(t);
+        const started = p.events.filter(e => e.type === 'reply.planned').length;
+        const reply = await p.reply(words);
+        assert.ok(reply.length > 0, `the scene answers “${words}”`);
+        await delay(300);
+        assert.equal(p.events.filter(e => e.type === 'reply.planned').length, started + 1, `one reply to “${words}”`);
+        assert.deepEqual(p.decisions(), [], `no decision for “${words}”`);
+        assert.ok(!p.events.some(e => e.type === 'time.proposed' && e.by === 'caller'), `no time inferred from “${words}”`);
+        replies.push(reply);
+      }
+      assert.equal(replies[0], replies[1]);
+    });
+  }
 
   // Review of 9348403: doubt about the errand is part of the reason. The learner keeps the floor in silence, and “Go on”
   // brings back the offer they had heard, still open to an answer.
