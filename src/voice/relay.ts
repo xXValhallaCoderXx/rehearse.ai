@@ -1,6 +1,6 @@
 import { WebSocket } from 'ws';
 import type { MorganResult, MorganTurn } from '../model/morgan.ts';
-import { coachStream, type CoachDriver } from '../session/coach.ts';
+import { coachStream, type CoachDriver, type CoachTag } from '../session/coach.ts';
 import type { EndReason, Recap, ReplyRef, SessionCommand, SessionEvent, TextChunk } from '../session/contract.ts';
 import { Rehearsal, Run, type Speech } from '../session/rehearsal.ts';
 
@@ -12,8 +12,9 @@ type Diagnostic =
       inputTokens: number | null; outputTokens: number | null } & ReplyRef)
   // A model request that ended without reporting usage: cancelled, or stopped by the coach guard. It is unpriced.
   | ({ type: 'model.cancelled' } & ReplyRef)
-  // The student-led coach guard replaced a phrase that claimed an application action.
-  | ({ type: 'guard.replaced'; claim: 'control' | 'agreement' } & ReplyRef)
+  // The student-led coach guard replaced a phrase that claimed an application action, or (`role`) the whole reply,
+  // because it proposed to play Morgan or the supervisor, or to leave a role the student chose to keep.
+  | ({ type: 'guard.replaced'; claim: 'control' | 'agreement' | 'role' } & ReplyRef)
   | { type: 'arm.assigned'; runId: string; arm: 'scripted' | 'student-led' }
   | { type: 'signature.checked'; route: 'voice' | 'end' | 'relay'; valid: boolean }
   | { type: 'relay.error'; runId: string; code?: number }
@@ -143,6 +144,10 @@ export class RelaySession {
     const hooks = coach && { ...coach, onGuard: (claim: 'control' | 'agreement') => {
       this.#observe({ type: 'guard.replaced', ...turn.ref, claim });
       return coach.onGuard(claim);
+    }, onTag: (tag: CoachTag) => {
+      const lead = coach.onTag(tag);
+      if (typeof lead === 'object') this.#observe({ type: 'guard.replaced', ...turn.ref, claim: 'role' });
+      return lead;
     } };
     let finished = false;
     try {

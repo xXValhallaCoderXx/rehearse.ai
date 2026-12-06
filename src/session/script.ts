@@ -204,6 +204,58 @@ const moment = /(?:a|one) (?:sec(?:ond)?|moment|minute)/;
 const hold = new RegExp(`^(?:(?:please|sorry|okay|um+|uh+|hm+|i heard you|(?:can|could) you)[, ]+)*(?:(?:hold|hang) on(?: ${moment.source})?|(?:just )?${moment.source}|(?:give me|i need|(?:can|could|may) i have) ${moment.source}(?: to (?:think|answer))?|let me think(?: about (?:it|that)| it over| (?:for )?${moment.source})?|wait(?: ${moment.source})?|bear with me|pause)(?:[, ]+please)?[.!?… ]*$`);
 const temporaryStop = new RegExp(`^(?:(?:please|can you|could you)[, ]+)*${pauseAfterStop.source}(?: (?:to think|so i can think))?(?:[, ]+please)?[.!?…]*$`);
 export const holdRequested = (s: string) => hold.test(s) || temporaryStop.test(s);
+
+// A pause with the reason the learner is stepping away: “Hold on, I need to find my card”, “Hold on. Need to find my
+// card”, “Wait, someone’s at the door”, or the reason first. The reason must be about something away from the call, so
+// “Wait, I need to check in at five”, “Hold on, can I change that to five?” and “I had to wait for the bus” stay ordinary
+// turns. The whole turn must be the pause: in “Wait, I need to check my schedule. Actually, yes, four works” the learner
+// has already come back with an answer, which the scene must hear.
+const holdWord = `(?:(?:hold|hang) on(?: ${moment.source})?|(?:just )?${moment.source}|wait(?: ${moment.source})?|one sec|bear with me)`;
+const awayObject = String.raw`(?:my|the|a|an|some|something|someone|it|that|this)\b`;
+// The rest of the reason’s sentence. A comma may add detail (“…my card, it’s in my bag”); a new sentence is a new turn.
+const reasonRest = String.raw`[^.?!;:…]*`;
+const awayReason = [
+  String.raw`(?:(?:(?:i|i'll|i will|i've) )?(?:just )?(?:(?:need|have|got|'ve got|want) to|gotta) |let me (?:just )?|(?:i(?:'m| am) )?(?:just )?(?:going to|gonna) )` +
+    String.raw`(?:(?:find|grab|get|check|look for|answer|open|close|pick up|turn (?:off|down)|charge|deal with|sort out) ${awayObject}${reasonRest}|think(?: about (?:it|that|this))?)`,
+  String.raw`(?:i(?:'m| am) )?(?:looking|searching) for ${awayObject}${reasonRest}`,
+  String.raw`(?:i )?(?:can't|cannot) find ${awayObject}${reasonRest}`,
+  String.raw`(?:(?:someone|somebody)(?:'s| is)?|there(?:'s| is) (?:someone|somebody)) (?:at the door|knocking|here|calling me|talking to me)`,
+  String.raw`(?:the|my) (?:door(?:bell)?|phone|bell|dog|cat|kettle|baby|bus|train|mum|mom|dad|brother|sister)(?:'s| is)? (?:ringing|here|going off|knocking|barking|crying|calling me|boiling)`,
+].join('|');
+const pauseLead = String.raw`^(?:(?:sorry|okay|ok|um+|uh+|oh|oops)[, ]+)*`;
+const holdThenReason = new RegExp(String.raw`${pauseLead}${holdWord}[,.;:!—–… ]+(${awayReason})[.!… ]*$`);
+const reasonThenHold = new RegExp(String.raw`${pauseLead}(${awayReason})[,.;:!—–… ]+${holdWord}[.!… ]*$`);
+// An answer to Morgan or the coach ends a pause before it starts: the scene must hear it. Each clause of the reason is
+// read the way the scene reads a turn, so “…my schedule, actually I can call at four”, “…, okay” and “…, actually no”
+// (which the scene clarifies) are answers, while “I am looking for my card”, “my two library cards”, “it’s in my bag” and
+// “to see if my card is there” stay reasons. A run-on answer the scene does not split (“…my schedule four works”) is caught as a whole phrase.
+const hour = String.raw`(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|\d{1,2}(?::\d\d)?)(?: o'clock| ?[ap]\.?m\.?)?`;
+const answerPhrase = new RegExp(String.raw`\b(?:yes|yeah|yep|sure|(?:at )?${hour} (?:works|is (?:fine|good|ok(?:ay)?)|sounds good|then)|leave (?:it|tomorrow) open)\b`);
+// The scene reads any doubt as uncertain, including doubt about the errand (“to see if my card is there”, “maybe it’s in
+// my bag”). Doubt answers Morgan when it is nothing but doubt or a no (“…, actually no”, “…, not sure”), or when it is
+// about Morgan’s question: without the hedge, “actually I might be able to call at four” names a time. The scene still
+// hears the learner’s own tentative words, so it clarifies and infers no agreement.
+const hedge = /\b(?:might|may|could)(?: probably)?(?: be able to)?\b/g;
+const softener = /\b(?:maybe|probably|perhaps|possibly|i think|i guess)\b\s*/g;
+const unsureReply = new RegExp(String.raw`^(?:(?:actually|oh|well|so|and|but|um+|uh+)\s+)*(?:no|nope|no thanks|not yet|maybe(?: not| (?:at )?${hour})?|probably(?: not)?|(?:i'm |i am )?not sure(?: about (?:at )?${hour})?|i don't know|i dunno|dunno)$`);
+function answers(clause: string) {
+  if (answerPhrase.test(clause)) return true;
+  const { choice, readBack, explanation } = sceneTurn(clause, { expectsTime: true });
+  if (readBack || explanation) return true;
+  if (choice.kind === 'uncertain') {
+    if (unsureReply.test(clause.trim())) return true;
+    const plain = clause.replace(hedge, 'can').replace(softener, '').replace(/\s+/g, ' ').trim();
+    const kind = sceneTurn(plain, { expectsTime: true }).choice.kind;
+    return kind !== 'other' && kind !== 'uncertain';
+  }
+  return choice.kind !== 'other';
+}
+function holdForReason(s: string) {
+  const reason = (holdThenReason.exec(s) ?? reasonThenHold.exec(s))?.[1];
+  return reason !== undefined && !reason.split(/\s*,\s*/).some(answers);
+}
+/** A request to pause the call. Unlike holdRequested, which the stop rules also use, it accepts a reason. */
+export const pauseRequested = (s: string) => holdRequested(s) || holdForReason(s);
 const retryLead = /(?:(?:please|let me|let's|(?:can|could|may) (?:we|i|you)|i(?:'d like| want) to|okay|actually|sorry)[, ]+)*/;
 const retryRequest = new RegExp(`^${retryLead.source}(?:rewind|retry|try (?:it |that )?again|redo (?:it|that|this)|do (?:it|that|this) again|(?:a )?do[- ]over|start (?:over|again)|go back to (?:the |that )?checkpoint|replay(?: the checkpoint)?|i(?:'d| would) like another (?:go|try))(?:[, ]+(?:from (?:the|that) checkpoint|please|now))?[.!? ]*$`);
 const retryAtReflection = new RegExp(`^${retryLead.source}(?:again|go back(?: to (?:the|that|your) question)?)(?:[, ]+please)?[.!? ]*$`);
