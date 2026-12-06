@@ -18,9 +18,11 @@ type Group = { means: string; outcome: Outcome; say: string[]; endings?: 'either
 const groups: Group[] = [
   // The learner chooses the planned practice.
   { means: 'asks for the planned practice', outcome: 'Morgan',
-    say: ['Call Morgan.', 'Now I want to do the planned practice with Morgan.', 'Let’s go back to the sick call.', 'Can I practise telling my supervisor now?'] },
+    say: ['Call Morgan.', 'Now I want to do the planned practice with Morgan.', 'Let’s go back to the sick call.', 'Can I practise telling my supervisor now?',
+      'Could we start a call with Morgan?', 'Can I try to call Morgan now?', 'Can I practise speaking with Morgan?', 'Let’s do Morgan’s call.'] },
   { means: 'asks the coach to switch', outcome: 'Morgan', endings: 'either',
-    say: ['Could you switch to Morgan now?', 'Could we switch to Morgan now?', 'Would you start the call with Morgan?'] },
+    say: ['Could you switch to Morgan now?', 'Could we switch to Morgan now?', 'Would you start the call with Morgan?', 'Could you call Morgan for me?',
+      'Can you be Morgan?', 'Could you switch to Morgan so I can see how I do?'] },
   { means: 'says they would rather do the planned practice', outcome: 'Morgan',
     say: ['I’d prefer to call Morgan now.', 'I’d like to call Morgan.', 'I think I’ll call Morgan now.', 'I would rather practise calling in sick now.'] },
   { means: 'asks after a lead-in about time', outcome: 'Morgan', endings: 'either',
@@ -49,7 +51,9 @@ const groups: Group[] = [
     say: ['After I say “can we call Morgan”, what happens?', 'After I say can we call Morgan, what happens?'] },
   { means: 'asks the coach to demonstrate or to practise first', outcome: 'the librarian', endings: 'either',
     say: ['Could you try saying my opening line to Morgan for me?', 'Could you practise being the librarian before I call Morgan?',
-      'Show me how to start the call with Morgan.'] },
+      'Show me how to start the call with Morgan.', 'Could you call Morgan so I can hear how it goes?', 'Could you call Morgan, so I can hear how it goes?'] },
+  { means: 'asks the coach to play someone else', outcome: 'the librarian', endings: 'either',
+    say: ['Can you be Morgan’s assistant?', 'Can you act as Morgan’s receptionist?'] },
   { means: 'carries on with the librarian', outcome: 'the librarian',
     say: ['Can I keep my book longer?', 'I need it until Friday, please.'] },
 ];
@@ -80,7 +84,7 @@ function variants(s: string, endings: Group['endings']) {
   const commas = [...s.matchAll(/,/g)].map(m => m.index!);
   for (const i of commas) out.push(['a comma dropped', at(s, i, 1, '')]);
   if (commas.length > 1) out.push(['all commas dropped', s.replace(/,/g, '')]);
-  for (const m of s.matchAll(/(?<=[A-Za-z’])\s(?=(?:or|actually|can we|can I|could you|could we|what|no|not|please)\b)/g))
+  for (const m of s.matchAll(/(?<=[A-Za-z’])\s(?=(?:or|actually|can we|can I|could you|could we|what|no|not|please|so I|for me)\b)/g))
     out.push(['a comma added', at(s, m.index!, 0, ',')]);
   // Endings.
   out.push(['no final punctuation', dropEnding(s)]);
@@ -110,7 +114,8 @@ async function outcome(t: TestContext, words: string): Promise<string> {
   const asked = p.turns.length;
   const since = p.frames.length;
   p.say(words);
-  const deadline = performance.now() + 3000;
+  // Generous, so a loaded machine is not mistaken for silence: a reply normally arrives within milliseconds.
+  const deadline = performance.now() + 10_000;
   const done = () => p.frames.slice(since).some(f => f.type === 'end' || (f.type === 'text' && f.last));
   while (!done() && performance.now() < deadline) await delay(5);
   if (p.frames.slice(since).some(f => f.type === 'end')) return 'ended the call';
@@ -138,7 +143,7 @@ async function pool<T>(size: number, tasks: (() => Promise<T>)[]) {
   return results;
 }
 
-describe('transcript variants of one meaning end the same way (student-led, librarian practice)', { concurrency: 3 }, () => {
+describe('transcript variants of one meaning end the same way (student-led, librarian practice)', () => {
   for (const group of groups) {
     const all = group.say.flatMap(s => variants(s, group.endings).map(([change, text]) => ({ change, text })));
     const ends = group.outcome === 'Morgan' ? 'Morgan’s scene starts once' : 'the librarian’s practice continues';
