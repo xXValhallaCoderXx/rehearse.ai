@@ -86,7 +86,7 @@ const trailing = /(?:\s+(?:actually|really|just|honestly|like))+$/;
 const opener = /^(?:(?:so|okay|ok|well|oh|actually|and|but|then|now)\s+)*(?:can|could|would|will|shall|may|might|should|must|do|does|did|is|are|am|let|let's|let us|how about|what about)(?:\s+(?:i|we|you|me|us))?$/;
 // A purpose continues across a comma or a filler: “Could you call Morgan so, uh, I can hear how it goes?”. Elsewhere a
 // clause can end in “so”: “I guess so, call Morgan.”
-const purposeOpen = (clause: string, next: string) => /\bso(?: that)?$/.test(clause) && /^i (?:can|could)\b/.test(next);
+const purposeOpen = (clause: string, next: string) => /\bso(?: that)?$/.test(clause) && /^i (?:can|could|know|learn)\b/.test(next);
 const breaksOff = (clause: string) => {
   const core = clause.replace(trailing, '');
   return unfinished.test(core) || opener.test(core);
@@ -109,11 +109,14 @@ const learnerVerb = String.raw`(?:start|begin|do|try|go back to|back to|go to|sw
 const leadIn = String.raw`(?:(?:try|go|get|be able) (?:to|and)\s+)?`;
 const gerund = String.raw`(?:(?:telling|calling|phoning|ringing|(?:talking|speaking) (?:to|with)|asking|practi[cs]ing)\s+)?`;
 const frame = String.raw`(?:(?:it|this|that|(?:the|a|an|another|some|my|our|this|that) (?:(?:phone|practice|sick|planned|prepared|quick|short|new) )?(?:call|practice|scene|role[- ]?play|conversation|one))\s+)?`;
-// The planned practice itself. A possessive names someone else (“Morgan’s assistant”), unless it names the call or the
-// practice, or no noun follows it: “Morgan’s phone”, “the supervisor’s call”, “Let’s do Morgan’s now”.
+// The planned practice itself. A possessive names someone else (“Morgan’s assistant”), unless it names the call or a way
+// to reach her, or no noun follows it: “Morgan’s office”, “Morgan’s phone number”, “the supervisor’s call”, “Let’s do
+// Morgan’s now”. A person named after those is someone else too: “Morgan’s office manager”.
 const ownNoun = String.raw`(?:phone|number|mobile|cell|line|office|desk|voicemail|call|practice|scene|role[- ]?play|conversation|exercise|part|turn|bit|one)`;
-const afterOwner = String.raw`(?:${ownNoun}|now|please|again|first|today|then|instead|for|so|with|too|and|or|but|yet|later|right|as|to|if|when|before|after|actually|okay|ok|maybe|just|thanks|thank)`;
-const target = String.raw`${plannedPractice}(?!'s\s+(?!${afterOwner}\b)\w)\b`;
+const possessedEnd = String.raw`(?:now|please|again|first|today|then|instead|for|so|with|too|and|or|but|yet|later|right|as|to|if|when|while|because|cos|since|until|till|before|after|actually|okay|ok|maybe|just|thanks|thank)`;
+const ownPerson = String.raw`(?:manager|assistant|receptionist|secretary|colleague|co-?worker|boss|supervisor|team|staff|friend|partner|deputy|replacement|cover|admin|pa|intern|director|owner|worker|people|person|guy|lady|man|woman|helper|cleaner|wife|husband|son|daughter|kids?|mum|mom|dad|mother|father|brother|sister|family|neighbou?r)`;
+const possessed = String.raw`'s(?:(?=\s*$|\s*[^\w\s']|\s+${possessedEnd}\b)|(?:\s+${ownNoun})+(?!\s+${ownNoun}\b)(?!\s+${ownPerson}\b))`;
+const target = String.raw`${plannedPractice}(?:(?!'s\b)\b|(?=${possessed}))`;
 const object = String.raw`${frame}(?:(?:with|to)\s+)?${target}`;
 const sickCall = String.raw`(?:call|ring|phone) in sick (?:to|with) ${target}`;
 const suggestion = String.raw`(?:how|what) about (?:(?:we|i)\s+${adverb}${learnerVerb}|calling|phoning|ringing|trying|doing|starting|switching to|going back to|moving on to|practi[cs]ing|(?:talking|speaking) (?:to|with))\s+${gerund}${object}`;
@@ -129,12 +132,26 @@ const learnerRequest = new RegExp(String.raw`^(?:${filler}\s+)*(?:${suggestion}|
 const switchVerb = String.raw`(?:start|begin|go back to|back to|go to|switch to|move on to|take me to|put me through to|connect me (?:to|with)|call|ring|phone)`;
 const jointVerb = String.raw`(?:do|try|practi[cs]e|rehearse|role[- ]?play|start|begin|(?:talk|speak) (?:to|with))`;
 const playVerb = String.raw`(?:be|play|act as|pretend to be)`;
-const inMyPlace = String.raw`\b(?:instead of me|so (?:that )?i (?:can|could) (?:hear|listen|watch|copy)|to show me|for me to (?:hear|listen|watch|copy))\b`;
-const coachRequest = new RegExp(String.raw`^(?:${filler}\s+)*${coachLead}\s+${adverb}${leadIn}(?:${switchVerb}\s+(?:again\s+)?${object}(?!.*${inMyPlace})|(?:${jointVerb}\s+(?:again\s+)?${gerund}${object}|${haveA})(?!.*(?:\bfor me\b|${inMyPlace}))|${playVerb}\s+${target})`);
+// Who is to speak. The learner wants an example, and the coach gives it, when they ask to be shown, to hear or watch it
+// done, or to know what to say: “…so I can hear how it goes”, “…to show me what to say”, “…as an example”, “…while I
+// listen”. Morgan speaks when the learner answers her themselves (“…so I can listen to her question and answer it
+// myself”), or wants to hear her: “…so I can hear her question”.
+const myAnswer = String.raw`(?:then )?(?:i(?:'ll|'d)? (?:can |could |will |would )?)?(?:try to )?(?:answer|respond|reply)\b`;
+const ownAnswer = String.raw`\band ${myAnswer}`;
+// A comma or “and then” ends a clause, so the answer can be the next one: “…so I can hear her question and then answer
+// it”, “…so I can listen, and I’ll reply”.
+const answerNext = new RegExp(String.raw`^(?:and )?${myAnswer}`);
+const observe = String.raw`(?:(?:hear|listen(?: to)?)(?!\s+(?:to\s+)?(?:her|morgan|what she|how she)\b)|watch|copy|see (?:how (?:it's|it is|it goes|you|to)|what (?:to say|you say))|(?:know|learn) (?:what|how) to)`;
+const listening = String.raw`(?:so (?:that )?i (?:can |could )?|for me to |while i |and i(?:'ll| will) (?:just )?|(?:and )?let me )${observe}\b(?!.*${ownAnswer})`;
+const example = String.raw`(?:(?:as|for) an? |(?:to )?give me an? )(?:example|demo|demonstration)`;
+const inMyPlaceCue = String.raw`(?:(?:instead of me|(?:to|and) show me|${example})\b|${listening})`;
+const inMyPlace = String.raw`\b${inMyPlaceCue}`;
+// Every coach request checks for it, a role too: “Could you try to be Morgan to show me what to say?” asks for an example.
+const coachRequest = new RegExp(String.raw`^(?:${filler}\s+)*${coachLead}\s+${adverb}${leadIn}(?:${switchVerb}\s+(?:again\s+)?${object}(?!.*${inMyPlace})|(?:${jointVerb}\s+(?:again\s+)?${gerund}${object}|${haveA})(?!.*(?:\bfor me\b|${inMyPlace}))|${playVerb}\s+${target}(?!.*${inMyPlace}))`);
 // A purpose or a beneficiary after a request belongs to it, after a comma or a full stop too: “Could you call Morgan, so
 // I can hear how it goes?”, “Could you do the sick call? For me?”.
 // “For me” on its own, though: in “Can you talk to Morgan? For me it’s the hardest one” it starts a remark.
-const purpose = /^(?:(?:for me|instead of me)(?: (?:please|thanks|now))?$|so (?:that )?i (?:can|could)\b|to show me\b|for me to (?:hear|listen|watch|copy)\b)/;
+const purpose = new RegExp(String.raw`^(?:(?:for me|instead of me)(?: (?:please|thanks|now))?$|so (?:that )?i (?:can|could)\b|${inMyPlaceCue})`);
 // After a time preface, an asked request still counts: “Before we’re done can we call Morgan?”, “After I say goodbye can
 // we call Morgan?”. Words the learner is quoting do not: the request then sits right after “say”, “ask” or the like, or
 // after an opening quotation mark. “After I say ‘can we call Morgan’, what happens?” is a question for the coach.
@@ -235,8 +252,11 @@ function switchIntent(words: string): 'choose' | 'decline' | undefined {
       const isQuoted = quoted;
       quoted = quotesNext.test(clause);
       if (isQuoted) continue;
-      const next = clauses[i + 1] ?? turn[n + 1]?.clauses[0] ?? '';
-      const asked = purpose.test(next) ? `${clause} ${next}` : clause;
+      // The request with its purpose and the learner’s own answer, when they follow it.
+      const [next = '', after = ''] = [...clauses.slice(i + 1), ...turn.slice(n + 1).flatMap(later => later.clauses)];
+      const purposed = purpose.test(next) ? `${clause} ${next}` : clause;
+      const answer = purposed === clause ? next : after;
+      const asked = answerNext.test(answer) ? `${purposed} and ${answer.replace(/^and /, '')}` : purposed;
       if (inQuestion && (abandoned.test(clause) || (!question && correction.test(clause) && clauses.slice(i).some(requests)))) inQuestion = false;
       if (inQuestion) continue;
       if (stayClause.test(clause) || declineClause.test(clause)) intent = 'decline';

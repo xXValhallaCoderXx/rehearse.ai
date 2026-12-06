@@ -224,6 +224,59 @@ for (const tag of ['[role: Morgan’s assistant]', '[role: Morgan\'s receptionis
   });
 }
 
+// Review of 42e74e3: who is to speak. Asked for an example, the coach gives it, even of Morgan’s part; asked to play
+// Morgan, it hands over to her scene.
+for (const words of ['Could you try to be Morgan to show me what to say?', 'Could you try to be Morgan, so I can hear how it goes?',
+  'Could you be Morgan and show me what to say?', 'Could you call Morgan as an example?']) {
+  test(`a request for an example goes to the coach, and “Could you try to be Morgan?” switches once: “${words}”`, async t => {
+    const p = await candidate(t, [...librarian, '[coach] Sure. You could say: I’m sick and can’t come in today. Want to try it?']);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply(words), 'Coach here. Sure. You could say: I’m sick and can’t come in today. Want to try it?');
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 0);
+    assert.ok(!heard(p, 'What’s up?'));
+    assert.equal(await p.reply('Could you try to be Morgan?'), morganOpening);
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 1);
+  });
+}
+
+// Review of 42e74e3: listening to Morgan to answer her is practising with her, so her scene starts. Listening to how it
+// goes is still a request for an example.
+for (const words of ['Could you switch to Morgan so I can listen to her question and answer it myself?',
+  'Could you switch to Morgan, so I can listen to her question, and answer it myself?', 'Could you call Morgan so I can hear her question and then answer it?']) {
+  test(`“${words}” starts Morgan once, after “Could you call Morgan, so I can hear how it goes?” went to the coach`, async t => {
+    const p = await candidate(t, [...librarian, '[coach] Sure. Morgan would answer, then you’d say you’re sick. Want to try it?']);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply('Could you call Morgan, so I can hear how it goes?'), 'Coach here. Sure. Morgan would answer, then you’d say you’re sick. Want to try it?');
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 0);
+    assert.equal(await p.reply(words), morganOpening);
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 1);
+    assert.equal(p.lastPlanned().speaker, 'morgan');
+  });
+}
+
+// Review of 42e74e3: who the learner practises with. A person named after “Morgan’s office” is someone else, and the
+// coach answers; “Call Morgan’s office.” still reaches Morgan once.
+for (const words of ['Could we start a call with Morgan’s office manager?', 'Can I practise speaking with Morgan’s office assistant?']) {
+  test(`“${words}” goes to the coach, and “Call Morgan’s office.” starts Morgan once`, async t => {
+    const p = await candidate(t, [...librarian, '[coach] I can’t play Morgan’s team, but I can help you plan what to say. Want that?']);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply(words), 'Coach here. I can’t play Morgan’s team, but I can help you plan what to say. Want that?');
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 0);
+    assert.ok(!heard(p, 'What’s up?'));
+    assert.equal(await p.reply('Call Morgan’s office.'), morganOpening);
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 1);
+  });
+}
+
 // Review of 68c61eb: articles, infinitives and prepositions in a direct request, as 2da97a7 accepted them.
 for (const words of ['Could we start a call with Morgan?', 'Can I try to call Morgan now?', 'Can I practise speaking with Morgan?',
   'Start the call with Morgan.', 'Can I practise speaking to Morgan?']) {
