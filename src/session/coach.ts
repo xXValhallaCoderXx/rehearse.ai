@@ -112,7 +112,7 @@ const frame = String.raw`(?:(?:it|this|that|(?:the|a|an|another|some|my|our|this
 // The planned practice itself. A possessive names someone else (“Morgan’s assistant”), unless it names the call or a way
 // to reach her, or no noun follows it: “Morgan’s office”, “Morgan’s phone number”, “the supervisor’s call”, “Let’s do
 // Morgan’s now”. A person named after those is someone else too: “Morgan’s office manager”.
-const ownNoun = String.raw`(?:phone|number|mobile|cell|line|office|desk|voicemail|call|practice|scene|role[- ]?play|conversation|exercise|part|turn|bit|one)`;
+const ownNoun = String.raw`(?:phone|number|mobile|cell(?:phone)?|line|office|desk|voicemail|call|practice|scene|role[- ]?play|conversation|exercise|part|turn|bit|one)`;
 const possessedEnd = String.raw`(?:now|please|again|first|today|then|instead|for|so|with|too|and|or|but|yet|later|right|as|to|if|when|while|because|cos|since|until|till|before|after|actually|okay|ok|maybe|just|thanks|thank)`;
 const ownPerson = String.raw`(?:manager|assistant|receptionist|secretary|colleague|co-?worker|boss|supervisor|team|staff|friend|partner|deputy|replacement|cover|admin|pa|intern|director|owner|worker|people|person|guy|lady|man|woman|helper|cleaner|wife|husband|son|daughter|kids?|mum|mom|dad|mother|father|brother|sister|family|neighbou?r)`;
 const possessed = String.raw`'s(?:(?=\s*$|\s*[^\w\s']|\s+${possessedEnd}\b)|(?:\s+${ownNoun}\b)+(?!\s+${ownNoun}\b)(?!\s+${ownPerson}\b))`;
@@ -140,6 +140,8 @@ const myAnswer = String.raw`(?:then )?(?:i(?:'ll|'d)? (?:can |could |will |would
 const ownAnswer = String.raw`\band ${myAnswer}`;
 // When the learner hears the coach act (“…so I can hear you ask and answer the questions”), an answer without its own
 // subject is the coach’s too. Only the learner’s own words make it theirs: “…and I’ll answer”, “…and answer them myself”.
+// The coach acts when a verb follows “you” and isn’t aimed at the learner. In “…so I can listen to you and answer your
+// questions” and “…so I can hear you ask me questions and answer them”, the learner answers.
 const learnerAnswer = String.raw`(?:\band (?:then )?i(?:'ll|'d)? (?:can |could |will |would )?(?:try to )?(?:answer|respond|reply)\b|\b(?:answer|respond|reply)\b.*\bmyself\b)`;
 // A comma or “and then” ends a clause, so the answer can be the next one: “…so I can hear her question and then answer
 // it”, “…so I can listen, and I’ll reply”.
@@ -148,7 +150,8 @@ const answerNext = new RegExp(String.raw`^(?:and )?${myAnswer}`);
 const toYou = String.raw`(?:'d|\s+(?:would|will|might|could|can))?(?:\s+[a-z]+)?\s+(?:to\s+|with\s+)?you\b(?!\s+know\b)`;
 const observe = String.raw`(?:(?:hear|listen(?: to)?)(?!\s+(?:to\s+)?(?:her|morgan|what she|how she)\b(?!${toYou}))|watch|copy|see (?:how (?:it's|it is|it goes|you|to)|what (?:to say|you say))|(?:know|learn) (?:what|how) to)`;
 const observer = String.raw`(?:so (?:that )?i (?:can |could )?|for me to |while i |and i(?:'ll| will) (?:just )?|(?:and )?let me )`;
-const listening = String.raw`${observer}(?:(?:hear|listen to|watch) you\b(?!.*${learnerAnswer})|${observe}\b(?!.*${ownAnswer}))`;
+const coachActs = String.raw`(?:hear|listen to|watch) you\b(?!\s+and\b)(?!\s+[a-z]+\s+(?:to\s+|with\s+)?me\b)`;
+const listening = String.raw`${observer}(?:${coachActs}(?!.*${learnerAnswer})|${observe}\b(?!.*${ownAnswer}))`;
 const example = String.raw`(?:(?:as|for) an? |(?:to )?give me an? )(?:example|demo|demonstration)`;
 const inMyPlaceCue = String.raw`(?:(?:instead of me|(?:to|and) show me|${example})\b|${listening})`;
 const inMyPlace = String.raw`\b${inMyPlaceCue}`;
