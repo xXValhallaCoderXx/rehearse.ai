@@ -227,14 +227,19 @@ const holdThenReason = new RegExp(String.raw`${pauseLead}${holdWord}[,.;:!—–
 const reasonThenHold = new RegExp(String.raw`${pauseLead}(${awayReason})[,.;:!—–… ]+${holdWord}[.!… ]*$`);
 // An answer to Morgan or the coach ends a pause before it starts: the scene must hear it. Each clause of the reason is
 // read the way the scene reads a turn, so “…my schedule, actually I can call at four”, “…, okay” and “…, actually no”
-// (which the scene clarifies) are answers, while “I am looking for my card”, “my two library cards” and “it’s in my bag”
-// stay reasons. A run-on answer the scene does not split (“…my schedule four works”) is caught as a whole phrase.
+// (which the scene clarifies) are answers, while “I am looking for my card”, “my two library cards”, “it’s in my bag” and
+// “to see if my card is there” stay reasons. A run-on answer the scene does not split (“…my schedule four works”) is caught as a whole phrase.
 const hour = String.raw`(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|\d{1,2}(?::\d\d)?)(?: o'clock| ?[ap]\.?m\.?)?`;
 const answerPhrase = new RegExp(String.raw`\b(?:yes|yeah|yep|sure|(?:at )?${hour} (?:works|is (?:fine|good|ok(?:ay)?)|sounds good|then)|leave (?:it|tomorrow) open)\b`);
+// The scene reads any doubt as uncertain, including doubt about the errand (“to see if my card is there”, “maybe it’s in
+// my bag”). Only a reply that is nothing but doubt or a no answers Morgan: “…, actually no”, “…, not sure”.
+const unsureReply = new RegExp(String.raw`^(?:(?:actually|oh|well|so|and|but|um+|uh+)\s+)*(?:no|nope|no thanks|not yet|maybe(?: not| (?:at )?${hour})?|probably(?: not)?|(?:i'm |i am )?not sure(?: about (?:at )?${hour})?|i don't know|i dunno|dunno)$`);
 function answers(clause: string) {
   if (answerPhrase.test(clause)) return true;
   const { choice, readBack, explanation } = sceneTurn(clause, { expectsTime: true });
-  return readBack || !!explanation || choice.kind !== 'other';
+  if (readBack || explanation) return true;
+  if (choice.kind === 'uncertain') return unsureReply.test(clause.trim());
+  return choice.kind !== 'other';
 }
 function holdForReason(s: string) {
   const reason = (holdThenReason.exec(s) ?? reasonThenHold.exec(s))?.[1];
