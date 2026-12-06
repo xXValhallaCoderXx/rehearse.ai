@@ -69,61 +69,126 @@ const plannedCharacter = /\b(?:morgan|supervisor|boss)\b/i;
 const plannedPractice = String.raw`(?:morgan|(?:my|the|your) (?:shift )?(?:supervisor|boss)|calling in sick|the sick (?:call|one)|the (?:planned|prepared) (?:one|practice|call))`;
 const switchTarget = String.raw`(?:morgan|switch|change|supervisor|boss|planned|prepared|sick call)`;
 
-// A clause that negates or defers what it names: “I’m not ready to call Morgan yet”, “I can’t call Morgan yet”,
-// “Morgan later”. A clause of its own, such as the “no” in “Actually no, let’s do the sick call”, negates nothing else.
-const negated = /\b(?:not|never|cannot|yet|later)\b|n't\b/;
-// A hesitation is a soft boundary. It joins what it separates (“I don’t want to, um, call Morgan”, “I’m not ready, um, to
-// call Morgan” are one refusal) unless a retraction follows it: “Call Morgan, um, no” takes the choice back.
-const soft = '\u0001';
+// Reading the learner’s turn. Transcripts of the same words differ in commas, full stops, question marks, contractions
+// and fillers, so the clauses come from the words as well as the punctuation.
+
+// A hesitation (“um”, “uh”, an ellipsis, a dash) is a pause. A full stop beside it still ends the sentence, unless the
+// sentence broke off mid-phrase: “I don’t want to. Um, call Morgan.” is one refusal.
+const pause = '\u0001';
 const hesitation = /(?:\s*[,.…—–]+)?\s*\b(?:u+m+|u+h+|e+r+m*|h+m+|a+h+|you know|i mean)\b\s*(?:[,.…—–]+\s*)?|\s*(?:\.{2,}|…|—|–|\s-\s)\s*/g;
-// A clause that breaks off mid-phrase continues in the next one: “I don’t want to, call Morgan”.
-const questionClause = /^(?:what|how|which|why|who|where|when|should (?:i|we)|do i|did i|do you think|is it)\b/;
-const unfinished = /\b(?:to|want|wanna|gonna|going|really|just|not|never|don't|do not|can't|cannot|won't|will not|i)$/;
+const boundary = new RegExp(String.raw`([.;!?]+|${pause}|[,:]+|\bbut\b|\band then\b)`);
+// A clause that breaks off mid-phrase continues in the next one: “I don’t want to, um, call Morgan”, “Should I, actually,
+// call Morgan?”. A trailing “actually” or “really” does not finish it.
+const unfinished = /\b(?:to|want|wanna|gonna|going|really|just|not|never|don't|do not|can't|cannot|won't|will not|i|or|and|the|a|an|my|your|of|with|for|at|in|on|about|before|after|once|when|if|since|while)$/;
+const trailing = /(?:\s+(?:actually|really|just|honestly|like))+$/;
+// An auxiliary that opens a question or a request needs the rest of it, alone or with its subject: “Can, um, I practise
+// telling my supervisor?”, “Could um you switch to Morgan?”. After a subject it can be complete: “Yes I can, call Morgan.”
+const opener = /^(?:(?:so|okay|ok|well|oh|actually|and|but|then|now)\s+)*(?:can|could|would|will|shall|may|might|should|must|do|does|did|is|are|am|let|let's|let us|how about|what about)(?:\s+(?:i|we|you|me|us))?$/;
+const breaksOff = (clause: string) => {
+  const core = clause.replace(trailing, '');
+  return unfinished.test(core) || opener.test(core);
+};
+// Words that turn the learner’s turn: a correction, a retraction, an abandoned choice.
+const marker = String.raw`(?:actually|okay|ok|no|nope|nah|wait|never ?mind|scratch that|forget (?:it|that)|i(?:'ve| have)? changed my mind)`;
+const questionClause = /^(?:what(?! about)|how(?! about)|which|why|who|whose|where|when (?:do|does|did|should|shall|can|could|will|would|is|are|am|was|were|may|might)\b|should (?:i|we)|do (?:i|we)|did (?:i|we)|do you think|is it|is that|am i|are we)\b/;
+
+// What the learner asks for. The clause opens with the request, after fillers and an optional lead, and its verb takes
+// the planned practice as its object, at most after a short frame: “call Morgan”, “switch to Morgan”, “start the call with
+// Morgan”, “practise telling my supervisor”. A request that only mentions Morgan later is something else: “try saying my
+// opening line to Morgan”, “practise being the librarian before I call Morgan”, “on the call with Morgan”.
+const filler = String.raw`(?:actually|okay|ok|so|now|then|yes|yeah|no|right|alright|all right|please|just|well|oh|i think|maybe)`;
+const adverb = String.raw`(?:(?:now|just|please|actually|really|maybe|then|go ahead and)\s+)*`;
+const askLead = String.raw`(?:let's|let us|(?:can|could|may|shall) (?:i|we))`;
+const learnerLead = String.raw`(?:${askLead}|let me|i(?:'d| would) (?:really )?(?:like|prefer|love) to|i(?:'d| would) rather|i (?:just |really |actually )?(?:want|need) to|i wanna|i(?:'m| am) ready to|i(?:'ll| will)|(?:i|we) should)`;
+const coachLead = String.raw`(?:can|could|would|will) you`;
+const learnerVerb = String.raw`(?:start|do|try|go back to|back to|go to|switch to|move on to|talk to|speak to|call|ring|phone|practi[cs]e|take me to|put me through to)`;
+const gerund = String.raw`(?:(?:telling|calling|phoning|ringing|talking to|speaking to|asking)\s+)?`;
+const frame = String.raw`(?:(?:it|this|that|(?:the|my|our|this|that) (?:(?:phone|practice|sick|planned|prepared) )?(?:call|practice|scene|role-?play|conversation|one))\s+)?`;
+const object = String.raw`${frame}(?:(?:with|to)\s+)?${plannedPractice}\b`;
+const sickCall = String.raw`(?:call|ring|phone) in sick (?:to|with) ${plannedPractice}\b`;
+const suggestion = String.raw`(?:how|what) about (?:(?:we|i)\s+${adverb}${learnerVerb}|calling|phoning|ringing|trying|doing|starting|switching to|going back to|moving on to|practi[cs]ing|talking to|speaking to)\s+${gerund}${object}`;
+const learnerRequest = new RegExp(String.raw`^(?:${filler}\s+)*(?:${suggestion}|(?:${learnerLead}\s+)?${adverb}(?:${learnerVerb}\s+${gerund}${object}|${sickCall}))`);
+// Asked of the coach, the verb says what the coach would do. A switch counts, and “for me” after it is only polite:
+// “Could you switch to Morgan for me?”, “Can you call Morgan for me?”. Doing the practice counts too (“Could you do the
+// sick call?”, “Can you be Morgan?”), unless the learner wants it done in their place: “…for me”, “…so I can hear”. A
+// request to say or show something is a request for words: “Could you try saying my opening line to Morgan for me?”.
+const switchVerb = String.raw`(?:start|go back to|back to|go to|switch to|move on to|take me to|put me through to|connect me (?:to|with)|call|ring|phone)`;
+const jointVerb = String.raw`(?:do|try|practi[cs]e|start|talk to|speak to)`;
+const playVerb = String.raw`(?:be|play|act as|pretend to be)`;
+const inMyPlace = String.raw`\b(?:instead of me|so i can hear|to show me|for me to hear)\b`;
+const coachRequest = new RegExp(String.raw`^(?:${filler}\s+)*${coachLead}\s+${adverb}(?:${switchVerb}\s+${object}(?!.*${inMyPlace})|${jointVerb}\s+${gerund}${object}(?!.*(?:\bfor me\b|${inMyPlace}))|${playVerb}\s+${plannedPractice}\b)`);
+// After a time preface, an asked request still counts: “Before we’re done can we call Morgan?”, “After I say goodbye can
+// we call Morgan?”. Words the learner is quoting do not: the request then sits right after “say”, “ask” or the like, or
+// after an opening quotation mark. “After I say ‘can we call Morgan’, what happens?” is a question for the coach.
+const preface = String.raw`(?:before|after|once|now that|since|while|when|as soon as|if)`;
+const prefacedRequest = new RegExp(String.raw`^${preface}\b(.*?)\s((?:${askLead}|${coachLead})\b.*)$`);
+// A reporting verb, with the person it is said to (“ask her”), right before the request. A finished use is not quoting:
+// “After I say goodbye can we call Morgan?”.
+const reporting = String.raw`(?:say|says|said|saying|ask|asks|asked|asking|tell|tells|told|telling|hear|hears|heard|mean|means|meant)`;
+const reported = String.raw`\b${reporting}(?:\s+(?:him|her|them|you|me|morgan|the librarian|my (?:boss|supervisor)))?(?:\s+(?:something like|like))?`;
+const quotes = new RegExp(String.raw`(?:${reported}|(?:^|\s)['"‘“])\s*['"‘“]?\s*$`);
+// The same lead-in before a comma: “After I say, can we call Morgan, what happens?”.
+const quotesNext = new RegExp(String.raw`^(?:${preface}|what if)\b.*${reported}\s*['"‘“]?$`);
+function prefaced(clause: string) {
+  const [, lead = '', request = ''] = prefacedRequest.exec(clause) ?? [];
+  return !quotes.test(lead) && (learnerRequest.test(request) || coachRequest.test(request));
+}
+const requests = (clause: string) => learnerRequest.test(clause) || coachRequest.test(clause) || prefaced(clause);
+// Words that can start a clause of their own. After a pause anything else continues the clause: “I’m not ready, um, to
+// call Morgan”, “Call Morgan, um, now”.
+const starts = String.raw`(?:${marker}|${learnerLead}|${coachLead}|${learnerVerb}|how about|what about|what|how|why|which|who|where|when|if|should|do|does|did|is|are|not|never|don't|do not|stay|keep|i|we|you)`;
+const starter = new RegExp(String.raw`^${starts}\b`);
+// These words start a new clause even without a comma (“Should I stay here actually call Morgan”, “Call Morgan no”), and so
+// does a new clause after an abandoned one (“…I’ve changed my mind call Morgan now”). “Never mind Morgan” stays one clause.
+const markerSplit = new RegExp(String.raw`\s+(?=${marker}\b)|(?<=\b(?:changed my mind|never ?mind|scratch that|forget (?:it|that)))\s+(?=${starts}\b)`);
+
+type Sentence = { clauses: string[]; question: boolean };
 /**
- * The turn’s sentences, each split into clauses. A hesitation is not a boundary, a clause that breaks off mid-phrase
- * continues in the next one, and an “or” clause stays with the alternative before it (“Should I stay here, or call
- * Morgan?” is one question). `asking` marks a question: one that starts with a question word, or that ends with “?” and
- * offers alternatives.
+ * The turn’s sentences, each split into clauses. A pause joins what it separates unless a new clause starts after it, a
+ * clause that breaks off mid-phrase continues in the next one, and an “or” clause stays with the alternative before it
+ * (“Should I stay here, or call Morgan?” is one question). `asking` marks a question: one that starts with a question
+ * word, or that ends with “?” and offers alternatives.
  */
 function sentences(words: string) {
-  return [...words.replace(hesitation, soft).matchAll(/[^.;!?]+[.;!?]*/g)].map(([sentence]) => {
-    const parts = sentence.replace(/[.;!?]+$/, '').split(new RegExp(String.raw`(${soft})|[,:]+|\b(?:but|and then)\b`));
-    const clauses: string[] = [];
-    let afterHesitation = false;
-    for (const raw of parts) {
-      if (raw === soft) { afterHesitation = true; continue; }
-      const part = raw?.trim();
-      if (!part) continue;
-      const last = clauses.at(-1);
-      const joins = unfinished.test(last ?? '') || /^or\b/.test(part) || (afterHesitation && !retraction.test(part));
-      if (last !== undefined && joins) clauses[clauses.length - 1] = last + ' ' + part;
-      else clauses.push(part);
-      afterHesitation = false;
+  const text = words.replace(hesitation, found => (/(?<!\.)\.(?!\.)/.test(found) ? '. ' : ' ') + pause + ' ');
+  const built: Sentence[] = [];
+  let current: Sentence | undefined;
+  let edge: 'sentence' | 'clause' = 'sentence';
+  let paused = false;
+  for (const [i, piece] of text.split(boundary).entries()) {
+    if (i % 2) {
+      if (piece === pause) paused = true;
+      else if (/^[.;!?]+$/.test(piece)) {
+        if (current) current.question = piece.includes('?');
+        edge = 'sentence';
+      }
+      continue;
     }
+    for (const segment of piece.split(markerSplit).map(part => part.trim()).filter(Boolean)) {
+      const last = current?.clauses.at(-1);
+      const open = last !== undefined && breaksOff(last);
+      if (!current || last === undefined || (edge === 'sentence' && !(paused && open))) {
+        current = { clauses: [segment], question: false };
+        built.push(current);
+      } else if (open || /^or\b/.test(segment) || (paused && edge !== 'sentence' && !starter.test(segment))) {
+        current.clauses[current.clauses.length - 1] = last + ' ' + segment;
+      } else {
+        current.clauses.push(segment);
+      }
+      edge = 'clause';
+      paused = false;
+    }
+  }
+  return built.map(({ clauses, question }) => {
     const lead = clauses.find(clause => !/^(?:actually|okay|ok|so|well|oh|sorry|right|hmm|no|yes|yeah)$/.test(clause)) ?? '';
-    const question = /\?\s*$/.test(sentence);
-    const asking = questionClause.test(lead) || (question && /\bor\b/.test(sentence));
+    const asking = questionClause.test(lead) || (question && clauses.some(clause => /\bor\b/.test(clause)));
     return { clauses, asking, question };
-  }).filter(sentence => sentence.clauses.length);
+  });
 }
-const switchClause = new RegExp(String.raw`\b${switchTarget}`);
-// A choice is a direct request, in the shape wantsToStart accepts: the clause opens with it, after fillers and an optional
-// lead such as “let’s” or “can we”. “Call” and “Morgan” elsewhere in a clause (“on the call with Morgan”, “if I call
-// Morgan”) are not a choice.
-const askLead = String.raw`(?:let's|let us|(?:can|could|may|shall) (?:i|we)|(?:can|could|would|will) you)`;
-const requestLead = String.raw`(?:${askLead}|i(?:'d| would) (?:really )?(?:like|prefer|love) to|i(?:'d| would) rather|i (?:just |really )?(?:want|need) to|i wanna|i(?:'m| am) ready to|i(?:'ll| will)|(?:i|we) should)`;
-const requestFiller = String.raw`(?:actually|okay|ok|so|now|then|yes|yeah|no|right|alright|all right|please|just|well|oh|i think|maybe)`;
-const choiceVerb = String.raw`(?:start|do|try|go back to|back to|switch to|move on to|practi[cs]e|call|talk to)`;
-const requestClause = new RegExp(String.raw`^(?:${requestFiller}\s+)*(?:${requestLead}\s+)?(?:(?:now|just|please|go ahead and)\s+)*${choiceVerb}\b.*\b${plannedPractice}\b`);
-// After a time preface, an asked request still counts: “Before we finish can we call Morgan?”. Words the learner is
-// quoting are not a request: “After I say ‘can we call Morgan’, what happens?”, with or without the quotation marks.
-const prefacedRequest = new RegExp(String.raw`^(?:before|after|once|now that|since|while)\b(.*?)\b(${askLead}\b.*)$`);
-const quoting = /['"‘’“”]|\b(?:say|says|said|saying|ask|asks|asked|asking|tell|tells|told|hear|hears|heard|mean|means|type|write|use|try)\b/;
-function prefaced(clause: string) {
-  const [, preface = '', request = ''] = prefacedRequest.exec(clause) ?? [];
-  return !quoting.test(preface) && requestClause.test(request);
-}
-const requests = (clause: string) => requestClause.test(clause) || prefaced(clause);
+// A refusal: a negation that governs the switch (“I’m not ready to call Morgan”, “Don’t switch to Morgan”), or the switch
+// put off (“Morgan later”, “Call Morgan not yet”). A negation after Morgan is about something else: “Call Morgan, not
+// the librarian”.
+const declineClause = new RegExp(String.raw`(?:\b(?:not|never|cannot)\b|n't\b).*\b${switchTarget}|\b${switchTarget}\b.*\b(?:yet|later)\b`);
 const stayClause = /\b(?:stay|keep (?:going|practi[cs]ing|playing)) (?:with|as)\b/;
 // A self-correction ends a question part-way: “Should I stay here, actually, I’ve changed my mind, call Morgan now.” An
 // abandoned question always ends it. A marker such as “actually” ends it only when a fresh request follows in the same
@@ -131,8 +196,9 @@ const stayClause = /\b(?:stay|keep (?:going|practi[cs]ing|playing)) (?:with|as)\
 // stays a request for words.
 const abandoned = /^(?:(?:actually|oh|sorry|okay|ok|no)\s+)*(?:never ?mind|scratch that|forget (?:it|that)|i(?:'ve| have)? changed my mind)\b/;
 const correction = /^(?:actually|okay|ok|oh|no|nope|wait)\b/;
-// A bare “no”, “wait”, “not yet” or “never mind” takes back a choice made earlier in the same turn.
-const retraction = /^(?:(?:actually|oh|sorry|okay|ok)\s+)*(?:no|nope|not yet|not now|wait|never ?mind|scratch that|forget (?:it|that)|i(?:'ve| have)? changed my mind)$/;
+// A bare “no”, “wait”, “not yet” or “never mind”, alone or in a row, takes back a choice made earlier in the same turn.
+const taken = String.raw`(?:no|nope|nah|not yet|not now|wait|never ?mind|scratch that|forget (?:it|that)|i(?:'ve| have)? changed my mind)`;
+const retraction = new RegExp(String.raw`^(?:(?:actually|oh|sorry|okay|ok)\s+)*${taken}(?:\s+${taken})*(?:\s+(?:now|then|thanks|thank you|please|sorry))*$`);
 
 /**
  * The student’s last word on switching to the planned practice, clause by clause, so a change of mind counts: “I can’t
@@ -145,10 +211,14 @@ function switchIntent(words: string): 'choose' | 'decline' | undefined {
   let intent: 'choose' | 'decline' | undefined;
   for (const { clauses, asking, question } of sentences(words)) {
     let inQuestion = asking;
+    let quoted = false;
     for (const [i, clause] of clauses.entries()) {
+      const isQuoted = quoted;
+      quoted = quotesNext.test(clause);
+      if (isQuoted) continue;
       if (inQuestion && (abandoned.test(clause) || (!question && correction.test(clause) && clauses.slice(i).some(requests)))) inQuestion = false;
       if (inQuestion) continue;
-      if (stayClause.test(clause) || (negated.test(clause) && switchClause.test(clause))) intent = 'decline';
+      if (stayClause.test(clause) || declineClause.test(clause)) intent = 'decline';
       else if (!questionClause.test(clause) && !/\bor\b/.test(clause) && requests(clause)) intent = 'choose';
       else if (intent === 'choose' && retraction.test(clause)) intent = 'decline';
     }

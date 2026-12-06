@@ -130,6 +130,47 @@ for (const words of ['Before we finish can we call Morgan?', 'Before we finish, 
   });
 }
 
+// Review of 2da97a7: an apostrophe inside a word, or a finished use of “say” in the lead-in, is not quoting. An “um”
+// after the opening auxiliary must not split the request either: the variant test caught that in a first draft of this fix.
+for (const words of ['Before we’re done can we call Morgan?', 'Before we are done can we call Morgan?', 'Before we’re done, can we call Morgan?',
+  'After I say goodbye can we call Morgan?', 'After I say goodbye, can we call Morgan?', 'Could, um, you switch to Morgan now?']) {
+  test(`“${words}” hands off once, without the model`, async t => {
+    const p = await candidate(t, librarian);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply(words), morganOpening);
+    assert.equal(p.turns.length, asked);
+    assert.equal(openings(p), 1);
+    assert.equal(p.lastPlanned().speaker, 'morgan');
+  });
+}
+
+// Review of 2da97a7: asking the coach to demonstrate words, or to practise first, is not a switch, even when Morgan is
+// named later in the sentence. The coach answers, and the librarian’s practice is still there.
+test('“Could you try saying my opening line to Morgan for me?” gets the coach’s help, not Morgan', async t => {
+  const p = await candidate(t, [...librarian, '[coach] Sure. You could open with: I’m not well today. Want to try it?']);
+  await roleplay(p);
+  const asked = p.turns.length;
+  assert.equal(await p.reply('Could you try saying my opening line to Morgan for me?'),
+    'Coach here. Sure. You could open with: I’m not well today. Want to try it?');
+  assert.equal(p.turns.length, asked + 1);
+  assert.equal(openings(p), 0);
+  assert.equal(p.lastPlanned().speaker, 'coach');
+  assert.deepEqual(roles(p), ['the librarian']);
+  assert.ok(!heard(p, 'What’s up?'));
+});
+
+test('“Could you practise being the librarian before I call Morgan?” keeps the librarian', async t => {
+  const p = await candidate(t, [...librarian, '[role: librarian] Of course. Which book would you like to renew?']);
+  await roleplay(p);
+  const asked = p.turns.length;
+  assert.equal(await p.reply('Could you practise being the librarian before I call Morgan?'), 'Of course. Which book would you like to renew?');
+  assert.equal(p.turns.length, asked + 1);
+  assert.equal(openings(p), 0);
+  assert.deepEqual([p.lastPlanned().speaker, p.lastPlanned().role], ['role', 'the librarian']);
+  assert.deepEqual(roles(p), ['the librarian']);
+});
+
 // Review of f87516f: a request the learner is quoting is a question about it, with or without punctuation.
 for (const question of ['After I say “can we call Morgan”, what happens?', 'After I say can we call Morgan, what happens?',
   'After I say can we call Morgan what happens']) {
