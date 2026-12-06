@@ -53,7 +53,9 @@ test('a pause names something away from the call; a question, a correction or sc
     'Wait, I want to change it.', 'Wait, I need to check: can I do five?', 'Can you wait for me?',
     'Wait, I need to check my schedule. Actually, yes, four works.', 'Wait, I need to check my schedule, four works.',
     'Hold on. Need to find my card. Okay, four is fine.', 'Wait, I need to check my schedule four works.',
-    'Hold on, I need to find my card, yes, four is fine.', 'Hold on, I need to check my schedule, okay.'])
+    'Hold on, I need to find my card, yes, four is fine.', 'Hold on, I need to check my schedule, okay.',
+    'Wait, I need to check my schedule, actually I can call at four.', 'Wait, I need to check my schedule, actually I can call at five.',
+    'Wait, I need to check my schedule, I can do four.', 'Hold on, I need to check, leave it open.'])
     assert.ok(!pauseRequested(normalize(words)), words);
   // The stop rules keep their own, unchanged hold check.
   for (const words of pauses) assert.ok(!holdRequested(normalize(words)) && !stopRequested(normalize(words), '', false), words);
@@ -147,23 +149,53 @@ describe(`ordinary turns that mention waiting stay dialogue (${arm} arm)`, { con
     });
   }
 
-  // Review of 4168ea8: the learner who comes back with an answer in the same turn is not put on hold.
-  it('Morgan’s scene: “Wait, I need to check my schedule. Actually, yes, four works.” agrees to the heard four', async t => {
+  // Reviews of 4168ea8 and 33608fd: the learner who comes back with an answer in the same turn is not put on hold,
+  // whether a comma or a period follows “schedule”.
+  async function heardFour(t: TestContext) {
     const p = await call(t, Promise.resolve());
     assert.equal(await p.reply('I’m sick and can’t come in today.'), checkpointLine);
     p.played(checkpointLine);
     assert.equal(await p.reply('What time should I call?'), offer.text);
     p.played(offer.text);
     await until(() => p.events.some(e => e.type === 'question.heard'));
-    const words = 'Wait, I need to check my schedule. Actually, yes, four works.';
-    assert.ok((await p.reply(words)).length > 0, 'the scene answers');
-    const heard = p.events.find(e => e.type === 'question.heard');
-    const said = p.events.find(e => e.type === 'caller.utterance' && e.text === words);
-    const decisions = p.events.flatMap(e => e.type === 'decision.recorded' ? [e] : []);
-    assert.ok(heard?.type === 'question.heard' && said?.type === 'caller.utterance');
-    assert.deepEqual(decisions.map(d => [d.outcome, d.outcome === 'agreed' && d.time, d.outcome === 'agreed' && d.playbackSeq, d.utteranceSeq]),
-      [['agreed', offer.time, heard.playbackSeq, said.seq]]);
-  });
+    const decisions = () => p.events.flatMap(e => e.type === 'decision.recorded' ? [e] : []);
+    const said = (words: string) => p.events.find(e => e.type === 'caller.utterance' && e.text === words);
+    return { ...p, decisions, said };
+  }
+
+  for (const words of ['Wait, I need to check my schedule. Actually, yes, four works.',
+    'Wait, I need to check my schedule, actually I can call at four.', 'Wait, I need to check my schedule. Actually I can call at four.']) {
+    it(`Morgan’s scene: “${words}” agrees to the heard four`, async t => {
+      const p = await heardFour(t);
+      assert.ok((await p.reply(words)).length > 0, 'the scene answers');
+      const heard = p.events.find(e => e.type === 'question.heard');
+      const said = p.said(words);
+      assert.ok(heard?.type === 'question.heard' && said?.type === 'caller.utterance');
+      assert.deepEqual(p.decisions().map(d => [d.outcome, d.outcome === 'agreed' && d.time, d.outcome === 'agreed' && d.playbackSeq, d.utteranceSeq]),
+        [['agreed', offer.time, heard.playbackSeq, said.seq]]);
+    });
+  }
+
+  for (const words of ['Wait, I need to check my schedule, actually I can call at five.', 'Wait, I need to check my schedule. Actually I can call at five.']) {
+    it(`Morgan’s scene: “${words}” proposes five, agreed only once Morgan’s acceptance plays`, async t => {
+      const p = await heardFour(t);
+      const acceptance = await p.reply(words);
+      assert.match(acceptance, /five/i);
+      const proposal = p.events.findLast(e => e.type === 'time.proposed');
+      const said = p.said(words);
+      assert.ok(proposal?.type === 'time.proposed' && proposal.by === 'caller' && said?.type === 'caller.utterance');
+      assert.deepEqual([proposal.time, proposal.utteranceSeq], ['five o’clock', said.seq]);
+      assert.deepEqual(p.decisions(), [], 'nothing is agreed before the acceptance plays');
+      const reply = p.events.findLast(e => e.type === 'reply.planned');
+      assert.ok(reply?.type === 'reply.planned' && reply.accepts?.proposalSeq === proposal.seq);
+      p.played(acceptance);
+      await until(() => p.decisions().length > 0);
+      const playback = p.events.find(e => e.type === 'playback.reported' && e.replyId === reply.replyId);
+      assert.ok(playback?.type === 'playback.reported');
+      assert.deepEqual(p.decisions().map(d => [d.outcome, d.outcome === 'agreed' && d.time, d.outcome === 'agreed' && d.proposalSeq, d.outcome === 'agreed' && d.playbackSeq]),
+        [['agreed', 'five o’clock', proposal.seq, playback.seq]]);
+    });
+  }
 
   it('student-led role-play: “I had to wait for the bus.” goes to the librarian', async t => {
     const p = await candidate(t, [...librarian, '[role: librarian] Oh no. Was it late?']);

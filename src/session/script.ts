@@ -225,17 +225,20 @@ const awayReason = [
 const pauseLead = String.raw`^(?:(?:sorry|okay|ok|um+|uh+|oh|oops)[, ]+)*`;
 const holdThenReason = new RegExp(String.raw`${pauseLead}${holdWord}[,.;:!—–… ]+(${awayReason})[.!… ]*$`);
 const reasonThenHold = new RegExp(String.raw`${pauseLead}(${awayReason})[,.;:!—–… ]+${holdWord}[.!… ]*$`);
-// An answer to Morgan or the coach. Inside the reason only a whole answer phrase counts (“…my schedule four works”), so
-// “I am looking for my card” and “my two library cards” stay reasons. A clause after a comma is an answer when it
-// starts like one (“…, four works”, “…, yes”), not when it adds detail (“…, it’s in my bag”).
+// An answer to Morgan or the coach ends a pause before it starts: the scene must hear it. Each clause of the reason is
+// read the way the scene reads a turn, so “…my schedule, actually I can call at four” and “…, okay” are answers while
+// “I am looking for my card”, “my two library cards” and “it’s in my bag” stay reasons. A run-on answer the scene does
+// not split (“…my schedule four works”) is caught as a whole phrase.
 const hour = String.raw`(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|\d{1,2}(?::\d\d)?)(?: o'clock| ?[ap]\.?m\.?)?`;
 const answerPhrase = new RegExp(String.raw`\b(?:yes|yeah|yep|sure|(?:at )?${hour} (?:works|is (?:fine|good|ok(?:ay)?)|sounds good|then)|leave (?:it|tomorrow) open)\b`);
-const answerClause = new RegExp(String.raw`^(?:(?:actually|so|and|but|well|oh)\s+)*(?:yes|yeah|yep|sure|okay|ok|fine|deal|agreed|no|nope|that works|leave (?:it|tomorrow) open|(?:at )?${hour})\b`);
+function answers(clause: string) {
+  if (answerPhrase.test(clause)) return true;
+  const { choice, readBack, explanation } = sceneTurn(clause, { expectsTime: true });
+  return readBack || !!explanation || (choice.kind !== 'other' && choice.kind !== 'uncertain');
+}
 function holdForReason(s: string) {
   const reason = (holdThenReason.exec(s) ?? reasonThenHold.exec(s))?.[1];
-  if (reason === undefined) return false;
-  const [own, ...added] = reason.split(/\s*,\s*/);
-  return !answerPhrase.test(own) && !added.some(clause => answerClause.test(clause) || answerPhrase.test(clause));
+  return reason !== undefined && !reason.split(/\s*,\s*/).some(answers);
 }
 /** A request to pause the call. Unlike holdRequested, which the stop rules also use, it accepts a reason. */
 export const pauseRequested = (s: string) => holdRequested(s) || holdForReason(s);
