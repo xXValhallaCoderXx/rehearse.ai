@@ -154,9 +154,11 @@ const observer = String.raw`(?:so (?:that )?i (?:can |could )?|for me to |while 
 const coachAnswer = String.raw`\b(?:answer|respond|reply)\b(?:\s+[\w']+){0,3}?\s+(?:for me|yourself)\b(?!\s+to\b)`;
 // The learner’s own answer, coordinated with listening: “…listen to you and answer your questions”.
 const coordinatedAnswer = String.raw`\s+and (?:then )?(?:try to )?(?:answer|respond|reply)\b`;
-// Two speakers the learner asks to hear: “…hear you and Morgan ask and answer each other’s questions”.
-const bothSpeak = String.raw`(?:you and (?:her|morgan)|(?:her|morgan) and you|you two|you both|both of you|the two of you)`;
-const coachActs = String.raw`(?:hear|listen to|watch) (?:${bothSpeak}|you)\b(?!${coordinatedAnswer}(?!.*${coachAnswer}))(?!\s+[a-z]+\s+(?:to\s+|with\s+)?me\b(?!.*${coachAnswer}))`;
+// Two speakers the learner asks to hear: “…hear you and Morgan ask and answer each other’s questions”, “…you and my
+// supervisor…”.
+const morganNamed = String.raw`(?:her|morgan|(?:my|the|your) (?:shift )?(?:supervisor|boss))`;
+const bothSpeak = String.raw`(?:you and ${morganNamed}|${morganNamed} and you|you two|you both|both of you|the two of you)`;
+const coachActs = String.raw`(?:hear|listen to|watch) (?:${bothSpeak}\b(?!${coordinatedAnswer}(?!.*${coachAnswer}))|you\b(?!\s+and\b(?!.*${coachAnswer})))(?!\s+[a-z]+\s+(?:to\s+|with\s+)?me\b(?!.*${coachAnswer}))`;
 const listening = String.raw`${observer}(?:${coachActs}(?!.*${learnerAnswer})|${observe}\b(?!.*${ownAnswer}))`;
 const example = String.raw`(?:(?:as|for) an? |(?:to )?give me an? )(?:example|demo|demonstration)`;
 const inMyPlaceCue = String.raw`(?:(?:instead of me|(?:to|and) show me|${example})\b|${listening})`;

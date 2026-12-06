@@ -354,6 +354,29 @@ for (const words of ['Call Morgan’s cellphone.', 'Call Morgan’s cell phone.'
   });
 }
 
+// Review of da5a8d9: a learner who takes their time still answers. “…listen to you and take my time and answer your
+// question?” starts Morgan once, as on 740cd77, and so do “…take a breath and then answer” and “…think, and then
+// answer”. Two speakers that name Morgan’s part (“…hear you and my supervisor ask and answer each other’s questions?”)
+// still get the coach’s example.
+for (const words of ['Could you be Morgan so I can listen to you and take my time and answer your question?',
+  'Could you be Morgan so I can listen to you and take a breath and then answer?',
+  'Could you be Morgan so I can listen to you and think, and then answer?']) {
+  test(`two speakers named for Morgan get the coach’s example, and “${words}” starts Morgan once`, async t => {
+    const p = await candidate(t, [...librarian, '[coach] Sure. Morgan might ask: are you okay to come in? You could answer: no, I’m sick. Want to try it?']);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply('Could you call Morgan so I can hear you and my supervisor ask and answer each other’s questions?'),
+      'Coach here. Sure. Morgan might ask: are you okay to come in? You could answer: no, I’m sick. Want to try it?');
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 0);
+    assert.ok(!heard(p, 'What’s up?'));
+    assert.equal(await p.reply(words), morganOpening);
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 1);
+    assert.equal(p.lastPlanned().speaker, 'morgan');
+  });
+}
+
 // Review of 740cd77: a speaker the learner names comes first. “…answer it for me” and “…answer it yourself” give the answer
 // to the coach, and “you and Morgan” are two speakers the learner asks to hear, so the coach gives an example. The paired
 // “…answer it myself?” starts Morgan once.
