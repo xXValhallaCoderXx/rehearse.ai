@@ -124,7 +124,9 @@ test('choosing the planned practice, declining it, and asking about it are told 
     'let\'s do morgan\'s now.', 'can you talk to morgan? for me it\'s the hardest one.', 'could you try to be morgan?',
     'could you switch to morgan so i can listen to her question and answer it myself?', 'could you call morgan so i can hear her question and then answer it?',
     'could you call morgan so i can listen, and i\'ll reply?', 'could you switch to morgan so i can hear her question?', 'could you be morgan and i\'ll answer?',
-    'call morgan\'s office.', 'call morgan\'s phone number.', 'call morgan\'s phone while i practise.', 'can i practise morgan\'s part as the student?'])
+    'call morgan\'s office.', 'call morgan\'s phone number.', 'call morgan\'s phone while i practise.', 'can i practise morgan\'s part as the student?',
+    'could you call morgan so i can hear her answer me?', 'could you call morgan so i can hear what she says to me?',
+    'could you call morgan so i can hear you ask, and i\'ll answer?'])
     assert.ok(wantsPlannedPractice(words), words);
   for (const words of ['don\'t switch to morgan yet. stay with the librarian.', 'not yet, morgan later.', 'what could i say to my supervisor?',
     'should i stay here or call morgan?', 'should i stay here, or call morgan?', 'can we stay here, or call morgan?', 'call morgan, no.',
@@ -143,7 +145,9 @@ test('choosing the planned practice, declining it, and asking about it are told 
     'could you call morgan as an example?', 'could you call morgan so i know what to say?', 'can you call morgan while i listen?',
     'could you be morgan and i\'ll listen?', 'could you call morgan so i can see how it\'s done?', 'could you call morgan so i can hear how you answer?',
     'could we start a call with morgan\'s office manager?', 'can i practise speaking with morgan\'s office assistant?', 'call morgan\'s office manager.',
-    'can i practise with morgan\'s manager?',
+    'can i practise with morgan\'s manager?', 'could i speak to morgan\'s partner?', 'can you be morgan\'s partner?', 'call morgan\'s phone partner.',
+    'could you call morgan so i can hear her answer you?', 'could you call morgan so i can hear you ask and answer the questions?',
+    'could you call morgan, so i can hear you ask, and answer the questions?', 'could you call morgan so i can hear what she says to you?',
     'i\'m not ready to call morgan yet.', 'i can\'t call morgan yet.', 'i won\'t call morgan now.', 'i don\'t want to, um, call morgan.',
     'i don\'t want to… call morgan.', 'call morgan. no, wait, not yet.', 'what do i say? okay, maybe not morgan yet.',
     'what do i say when i call morgan?', 'how do i start the call with morgan?', 'should i call morgan now?', 'i want to try the library'])
