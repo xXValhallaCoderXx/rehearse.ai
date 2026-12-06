@@ -128,7 +128,9 @@ test('choosing the planned practice, declining it, and asking about it are told 
     'could you call morgan so i can hear her answer me?', 'could you call morgan so i can hear what she says to me?',
     'could you call morgan so i can hear you ask, and i\'ll answer?', 'could you be morgan so i can listen to you and answer your questions?',
     'could you be morgan so i can hear you ask me questions and answer them?', 'could you call morgan so i can listen to you and then answer?',
-    'call morgan\'s cellphone.', 'call morgan\'s cell phone.', 'call morgan\'s cellphone number.'])
+    'call morgan\'s cellphone.', 'call morgan\'s cell phone.', 'call morgan\'s cellphone number.',
+    'could you be morgan so i can hear you ask me a question and answer it myself?', 'could you be morgan so i can listen to you and try to answer your questions?',
+    'could you be morgan so i can hear, uh, you ask me a question and answer it myself?', 'could you be morgan so i can watch, um, you ask me questions and answer them?'])
     assert.ok(wantsPlannedPractice(words), words);
   for (const words of ['don\'t switch to morgan yet. stay with the librarian.', 'not yet, morgan later.', 'what could i say to my supervisor?',
     'should i stay here or call morgan?', 'should i stay here, or call morgan?', 'can we stay here, or call morgan?', 'call morgan, no.',
@@ -151,6 +153,10 @@ test('choosing the planned practice, declining it, and asking about it are told 
     'could you call morgan so i can hear her answer you?', 'could you call morgan so i can hear you ask and answer the questions?',
     'could you call morgan, so i can hear you ask, and answer the questions?', 'could you call morgan so i can hear what she says to you?',
     'could you call morgan so i can hear you ask questions and answer them?', 'call morgan\'s cellmate.',
+    'could you be morgan so i can hear you ask me a question and answer it for me?', 'could you be morgan so i can hear you ask me a question and answer it yourself?',
+    'could you call morgan so i can hear you and morgan ask and answer each other\'s questions?',
+    'could you call morgan so i can hear morgan and you ask and answer each other\'s questions?', 'could you call morgan so i can hear you two ask and answer?',
+    'could you call morgan so i can hear, uh, you and morgan ask and answer each other\'s questions?', 'could you call morgan so i can listen, um, you ask and answer the questions?',
     'i\'m not ready to call morgan yet.', 'i can\'t call morgan yet.', 'i won\'t call morgan now.', 'i don\'t want to, um, call morgan.',
     'i don\'t want to… call morgan.', 'call morgan. no, wait, not yet.', 'what do i say? okay, maybe not morgan yet.',
     'what do i say when i call morgan?', 'how do i start the call with morgan?', 'should i call morgan now?', 'i want to try the library'])
@@ -158,7 +164,7 @@ test('choosing the planned practice, declining it, and asking about it are told 
   for (const words of ['don\'t switch to morgan yet. stay with the librarian.', 'stay with the librarian.', 'let\'s do morgan later.',
     'i\'m not ready to call morgan yet.', 'i can\'t call morgan yet.', 'i don\'t want to, um, call morgan.', 'call morgan. no, wait, not yet.',
     'not now, keep going with the librarian.', 'call morgan, no.', 'call morgan, um, no.', 'call morgan, uh, not yet.',
-    'i\'m not ready, um, to call morgan.', 'i can\'t, um, call morgan.'])
+    'i\'m not ready, um, to call morgan.', 'i can\'t, um, call morgan.', 'i don\'t want to hear, um, you be morgan.'])
     assert.ok(declinesSwitch(words), words);
   for (const words of ['can i return the book later?', 'not yet. can i keep my book longer?', 'i don\'t have my card.',
     'i can\'t call morgan. actually, i\'ve changed my mind. call morgan now.', 'no, call morgan.'])

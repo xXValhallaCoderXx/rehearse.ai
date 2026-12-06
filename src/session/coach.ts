@@ -150,7 +150,13 @@ const answerNext = new RegExp(String.raw`^(?:and )?${myAnswer}`);
 const toYou = String.raw`(?:'d|\s+(?:would|will|might|could|can))?(?:\s+[a-z]+)?\s+(?:to\s+|with\s+)?you\b(?!\s+know\b)`;
 const observe = String.raw`(?:(?:hear|listen(?: to)?)(?!\s+(?:to\s+)?(?:her|morgan|what she|how she)\b(?!${toYou}))|watch|copy|see (?:how (?:it's|it is|it goes|you|to)|what (?:to say|you say))|(?:know|learn) (?:what|how) to)`;
 const observer = String.raw`(?:so (?:that )?i (?:can |could )?|for me to |while i |and i(?:'ll| will) (?:just )?|(?:and )?let me )`;
-const coachActs = String.raw`(?:hear|listen to|watch) you\b(?!\s+and\b)(?!\s+[a-z]+\s+(?:to\s+|with\s+)?me\b)`;
+// A speaker the learner names comes first: “…ask me a question and answer it for me”, “…answer it yourself”.
+const coachAnswer = String.raw`\b(?:answer|respond|reply)\b(?:\s+[\w']+){0,3}?\s+(?:for me|yourself)\b(?!\s+to\b)`;
+// The learner’s own answer, coordinated with listening: “…listen to you and answer your questions”.
+const coordinatedAnswer = String.raw`\s+and (?:then )?(?:try to )?(?:answer|respond|reply)\b`;
+// Two speakers the learner asks to hear: “…hear you and Morgan ask and answer each other’s questions”.
+const bothSpeak = String.raw`(?:you and (?:her|morgan)|(?:her|morgan) and you|you two|you both|both of you|the two of you)`;
+const coachActs = String.raw`(?:hear|listen to|watch) (?:${bothSpeak}|you)\b(?!${coordinatedAnswer}(?!.*${coachAnswer}))(?!\s+[a-z]+\s+(?:to\s+|with\s+)?me\b(?!.*${coachAnswer}))`;
 const listening = String.raw`${observer}(?:${coachActs}(?!.*${learnerAnswer})|${observe}\b(?!.*${ownAnswer}))`;
 const example = String.raw`(?:(?:as|for) an? |(?:to )?give me an? )(?:example|demo|demonstration)`;
 const inMyPlaceCue = String.raw`(?:(?:instead of me|(?:to|and) show me|${example})\b|${listening})`;
@@ -182,6 +188,8 @@ const requests = (clause: string) => learnerRequest.test(clause) || coachRequest
 // call Morgan”, “Call Morgan, um, now”.
 const starts = String.raw`(?:${marker}|${learnerLead}|${coachLead}|${learnerVerb}|how about|what about|what|how|why|which|who|where|when|if|should|do|does|did|is|are|not|never|don't|do not|stay|keep|i|we|you)`;
 const starter = new RegExp(String.raw`^${starts}\b`);
+// After a pause, hearing still needs the people heard: “…so I can hear, uh, you ask me a question and answer it myself”.
+const hearingOpen = (clause: string, next: string) => /\b(?:hear|watch)$/.test(clause) && /^(?:you|her|morgan|both|the two)\b/.test(next);
 // These words start a new clause even without a comma (“Should I stay here actually call Morgan”, “Call Morgan no”), and so
 // does a new clause after an abandoned one (“…I’ve changed my mind call Morgan now”). “Never mind Morgan” stays one clause.
 const markerSplit = new RegExp(String.raw`\s+(?=${marker}\b)|(?<=\b(?:changed my mind|never ?mind|scratch that|forget (?:it|that)))\s+(?=${starts}\b)`);
@@ -214,7 +222,7 @@ function sentences(words: string) {
       if (!current || last === undefined || (edge === 'sentence' && !(paused && open))) {
         current = { clauses: [segment], question: false };
         built.push(current);
-      } else if (open || /^or\b/.test(segment) || (paused && edge !== 'sentence' && !starter.test(segment))) {
+      } else if (open || /^or\b/.test(segment) || (paused && edge !== 'sentence' && (!starter.test(segment) || hearingOpen(last, segment)))) {
         current.clauses[current.clauses.length - 1] = last + ' ' + segment;
       } else {
         current.clauses.push(segment);

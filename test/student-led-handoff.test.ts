@@ -354,6 +354,27 @@ for (const words of ['Call Morgan’s cellphone.', 'Call Morgan’s cell phone.'
   });
 }
 
+// Review of 740cd77: a speaker the learner names comes first. “…answer it for me” and “…answer it yourself” give the answer
+// to the coach, and “you and Morgan” are two speakers the learner asks to hear, so the coach gives an example. The paired
+// “…answer it myself?” starts Morgan once.
+for (const words of ['Could you be Morgan so I can hear you ask me a question and answer it for me?',
+  'Could you be Morgan so I can hear you ask me a question and answer it yourself?',
+  'Could you call Morgan so I can hear you and Morgan ask and answer each other’s questions?']) {
+  test(`“${words}” gets the coach’s example, and “…answer it myself?” starts Morgan once`, async t => {
+    const p = await candidate(t, [...librarian, '[coach] Sure. Morgan might ask: are you okay to come in? You could answer: no, I’m sick. Want to try it?']);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply(words), 'Coach here. Sure. Morgan might ask: are you okay to come in? You could answer: no, I’m sick. Want to try it?');
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 0);
+    assert.ok(!heard(p, 'What’s up?'));
+    assert.equal(await p.reply('Could you be Morgan so I can hear you ask me a question and answer it myself?'), morganOpening);
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 1);
+    assert.equal(p.lastPlanned().speaker, 'morgan');
+  });
+}
+
 // Review of 68c61eb: articles, infinitives and prepositions in a direct request, as 2da97a7 accepted them.
 for (const words of ['Could we start a call with Morgan?', 'Can I try to call Morgan now?', 'Can I practise speaking with Morgan?',
   'Start the call with Morgan.', 'Can I practise speaking to Morgan?']) {
