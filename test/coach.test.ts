@@ -104,17 +104,20 @@ test('only a whole request to begin starts the planned practice', () => {
 test('choosing the planned practice, declining it, and asking about it are told apart', () => {
   for (const words of ['now i want to do the planned practice with morgan.', 'call morgan.', 'okay, let\'s do the sick call.',
     'can i practise telling my supervisor now?', 'could i switch to morgan?', 'actually no, let\'s do the sick call.',
-    'no, call morgan.', 'i don\'t have my card, but let\'s call morgan.'])
+    'no, call morgan.', 'i don\'t have my card, but let\'s call morgan.', 'um, call morgan.', 'what do i say? okay, call morgan.',
+    'i can\'t call morgan. actually, i\'ve changed my mind. call morgan now.'])
     assert.ok(wantsPlannedPractice(words), words);
   for (const words of ['don\'t switch to morgan yet. stay with the librarian.', 'not yet, morgan later.', 'what could i say to my supervisor?',
-    'i\'m not ready to call morgan yet.', 'i can\'t call morgan yet.', 'i won\'t call morgan now.',
+    'i\'m not ready to call morgan yet.', 'i can\'t call morgan yet.', 'i won\'t call morgan now.', 'i don\'t want to, um, call morgan.',
+    'i don\'t want to… call morgan.', 'call morgan. no, wait, not yet.', 'what do i say? okay, maybe not morgan yet.',
     'what do i say when i call morgan?', 'how do i start the call with morgan?', 'should i call morgan now?', 'i want to try the library'])
     assert.ok(!wantsPlannedPractice(words), words);
   for (const words of ['don\'t switch to morgan yet. stay with the librarian.', 'stay with the librarian.', 'let\'s do morgan later.',
-    'i\'m not ready to call morgan yet.', 'i can\'t call morgan yet.',
+    'i\'m not ready to call morgan yet.', 'i can\'t call morgan yet.', 'i don\'t want to, um, call morgan.', 'call morgan. no, wait, not yet.',
     'not now, keep going with the librarian.'])
     assert.ok(declinesSwitch(words), words);
-  for (const words of ['can i return the book later?', 'not yet. can i keep my book longer?', 'i don\'t have my card.'])
+  for (const words of ['can i return the book later?', 'not yet. can i keep my book longer?', 'i don\'t have my card.',
+    'i can\'t call morgan. actually, i\'ve changed my mind. call morgan now.', 'no, call morgan.'])
     assert.ok(!declinesSwitch(words), words);
   for (const words of ['ok. hi morgan, it\'s me. i can\'t come in today cos i\'m sick', 'hello morgan.', 'um, hey morgan, it\'s me'])
     assert.ok(addressesMorgan(words), words);

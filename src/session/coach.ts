@@ -72,24 +72,47 @@ const switchTarget = String.raw`(?:morgan|switch|change|supervisor|boss|planned|
 // A clause that negates or defers what it names: “I’m not ready to call Morgan yet”, “I can’t call Morgan yet”,
 // “Morgan later”. A clause of its own, such as the “no” in “Actually no, let’s do the sick call”, negates nothing else.
 const negated = /\b(?:not|never|cannot|yet|later)\b|n't\b/;
-const clauses = (words: string) => words.split(/[,.;:!?]+|\b(?:but|and then)\b/).map(clause => clause.trim()).filter(Boolean);
+// Hesitations are not boundaries: “I don’t want to, um, call Morgan” and “I don’t want to… call Morgan” are one refusal.
+const hesitation = /(?:\s*[,.…—–]+)?\s*\b(?:u+m+|u+h+|e+r+m*|h+m+|a+h+|you know|i mean)\b\s*(?:[,.…—–]+\s*)?|\s*(?:\.{2,}|…|—|–|\s-\s)\s*/g;
+// A clause that breaks off mid-phrase continues in the next one: “I don’t want to, call Morgan”.
+const unfinished = /\b(?:to|want|wanna|gonna|going|really|just|not|never|don't|do not|can't|cannot|won't|will not|i)$/;
+function clauses(words: string) {
+  const parts = words.replace(hesitation, ' ').split(/[,.;:!?]+|\b(?:but|and then)\b/).map(part => part.trim()).filter(Boolean);
+  const joined: string[] = [];
+  for (const part of parts) {
+    const last = joined.at(-1);
+    if (last !== undefined && unfinished.test(last)) joined[joined.length - 1] = last + ' ' + part;
+    else joined.push(part);
+  }
+  return joined;
+}
 const switchClause = new RegExp(String.raw`\b${switchTarget}`);
 const choiceClause = new RegExp(String.raw`\b(?:start|do|try|go back to|back to|switch to|move on to|practi[cs]e|call|talk to)\b.*\b${plannedPractice}\b`);
-
-/** “Don’t switch to Morgan yet”, “I can’t call Morgan yet”, “stay with the librarian”: the student keeps their practice. */
-export function declinesSwitch(words: string) {
-  return /\b(?:stay|keep (?:going|practi[cs]ing|playing)) (?:with|as)\b/.test(words) ||
-    clauses(words).some(clause => negated.test(clause) && switchClause.test(clause));
-}
+const stayClause = /\b(?:stay|keep (?:going|practi[cs]ing|playing)) (?:with|as)\b/;
+const questionClause = /^(?:what|how|which|why|who|where|when|should i|do i|did i)\b/;
+// A bare “no”, “wait”, “not yet” or “never mind” takes back a choice made earlier in the same turn.
+const retraction = /^(?:(?:actually|oh|sorry|okay|ok)\s+)*(?:no|nope|not yet|not now|wait|never ?mind|scratch that|forget (?:it|that)|i(?:'ve| have)? changed my mind)$/;
 
 /**
- * A choice to begin the planned practice, from the introduction or the student’s own practice. A question about it
- * (“What could I say to my supervisor?”) or a refusal is not a choice: the coach answers, and the student decides.
+ * The student’s last word on switching to the planned practice, clause by clause, so a change of mind counts: “I can’t
+ * call Morgan. Actually, I’ve changed my mind. Call Morgan now” chooses, and “Call Morgan… no, not yet” declines. A
+ * question about it (“What could I say to my supervisor?”) is neither: the coach answers, and the student decides.
  */
-export function wantsPlannedPractice(words: string) {
-  if (declinesSwitch(words) || /^(?:what|how|which|why|who|where|when|should i|do i|did i)\b/.test(words)) return false;
-  return clauses(words).some(clause => !negated.test(clause) && choiceClause.test(clause));
+function switchIntent(words: string): 'choose' | 'decline' | undefined {
+  let intent: 'choose' | 'decline' | undefined;
+  for (const clause of clauses(words)) {
+    if (stayClause.test(clause) || (negated.test(clause) && switchClause.test(clause))) intent = 'decline';
+    else if (!questionClause.test(clause) && choiceClause.test(clause)) intent = 'choose';
+    else if (intent === 'choose' && retraction.test(clause)) intent = 'decline';
+  }
+  return intent;
 }
+
+/** “Don’t switch to Morgan yet”, “I can’t call Morgan yet”, “stay with the librarian”: the student keeps their practice. */
+export const declinesSwitch = (words: string) => switchIntent(words) === 'decline';
+
+/** A choice to begin the planned practice, from the introduction or the student’s own practice. */
+export const wantsPlannedPractice = (words: string) => switchIntent(words) === 'choose';
 
 /** “Hi Morgan, it’s me”: the student has begun the planned call in their own words. */
 export function addressesMorgan(words: string) {

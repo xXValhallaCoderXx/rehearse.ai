@@ -60,7 +60,8 @@ for (const [proposed, line] of [
 }
 
 // Review of 4168ea8: a refusal that names Morgan was read as a choice, and Morgan’s scene started.
-for (const refusal of ['I’m not ready to call Morgan yet.', 'I can’t call Morgan yet.']) {
+// Review of d6677d1: a hesitation split the refusal into a clause that read as a choice.
+for (const refusal of ['I’m not ready to call Morgan yet.', 'I can’t call Morgan yet.', 'I don’t want to, um, call Morgan.']) {
   test(`a refusal keeps the librarian, and “Call Morgan.” then starts Morgan once: “${refusal}”`, async t => {
     const p = await candidate(t, [...librarian, '[role: librarian] That’s fine. Which book is it?']);
     await roleplay(p);
@@ -77,6 +78,17 @@ for (const refusal of ['I’m not ready to call Morgan yet.', 'I can’t call Mo
     assert.equal(openings(p), 1);
   });
 }
+
+// Review of d6677d1: the learner’s last explicit choice wins, so a change of mind in the same turn starts Morgan.
+test('“I can’t call Morgan. Actually, I’ve changed my mind. Call Morgan now.” starts Morgan once, without the model', async t => {
+  const p = await candidate(t, librarian);
+  await roleplay(p);
+  const asked = p.turns.length;
+  assert.equal(await p.reply('I can’t call Morgan. Actually, I’ve changed my mind. Call Morgan now.'), morganOpening);
+  assert.equal(p.turns.length, asked);
+  assert.equal(openings(p), 1);
+  assert.equal(p.lastPlanned().speaker, 'morgan');
+});
 
 test('“Now I want to do the planned practice with Morgan” enters Morgan’s scene once, and the kept decision cites the heard offer', async t => {
   const p = await candidate(t, librarian);
