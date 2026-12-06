@@ -105,9 +105,10 @@ test('choosing the planned practice, declining it, and asking about it are told 
   for (const words of ['now i want to do the planned practice with morgan.', 'call morgan.', 'okay, let\'s do the sick call.',
     'can i practise telling my supervisor now?', 'could i switch to morgan?', 'actually no, let\'s do the sick call.',
     'no, call morgan.', 'i don\'t have my card, but let\'s call morgan.', 'um, call morgan.', 'what do i say? okay, call morgan.',
-    'i can\'t call morgan. actually, i\'ve changed my mind. call morgan now.'])
+    'i can\'t call morgan. actually, i\'ve changed my mind. call morgan now.', 'should i stay here? actually, call morgan.', 'call morgan, um, no.'])
     assert.ok(wantsPlannedPractice(words), words);
   for (const words of ['don\'t switch to morgan yet. stay with the librarian.', 'not yet, morgan later.', 'what could i say to my supervisor?',
+    'should i stay here or call morgan?', 'should i stay here, or call morgan?', 'can we stay here, or call morgan?', 'call morgan, no.',
     'i\'m not ready to call morgan yet.', 'i can\'t call morgan yet.', 'i won\'t call morgan now.', 'i don\'t want to, um, call morgan.',
     'i don\'t want to… call morgan.', 'call morgan. no, wait, not yet.', 'what do i say? okay, maybe not morgan yet.',
     'what do i say when i call morgan?', 'how do i start the call with morgan?', 'should i call morgan now?', 'i want to try the library'])

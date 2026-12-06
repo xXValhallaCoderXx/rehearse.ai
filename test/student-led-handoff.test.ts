@@ -90,6 +90,47 @@ test('“I can’t call Morgan. Actually, I’ve changed my mind. Call Morgan no
   assert.equal(p.lastPlanned().speaker, 'morgan');
 });
 
+// Review of 33608fd: a comma before “or” turned the second alternative of a question into a choice.
+for (const question of ['Should I stay here or call Morgan?', 'Should I stay here, or call Morgan?']) {
+  test(`a question offering Morgan as an alternative keeps the librarian: “${question}”`, async t => {
+    const p = await candidate(t, [...librarian, '[coach] You can keep going with the librarian. Say call Morgan when you’re ready.']);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply(question), 'Coach here. You can keep going with the librarian. Say call Morgan when you’re ready.');
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 0);
+    assert.deepEqual(roles(p), ['the librarian']);
+  });
+}
+
+test('“Should I stay here? Actually, call Morgan.” hands off once, without the model', async t => {
+  const p = await candidate(t, librarian);
+  await roleplay(p);
+  const asked = p.turns.length;
+  assert.equal(await p.reply('Should I stay here? Actually, call Morgan.'), morganOpening);
+  assert.equal(p.turns.length, asked);
+  assert.equal(openings(p), 1);
+});
+
+// Review of 33608fd: a following “no” takes a choice back; incidental filler before it does not.
+for (const [words, switches] of [['Call Morgan, no.', false], ['Call Morgan, um, no.', true]] as const) {
+  test(`“${words}” ${switches ? 'switches to Morgan once' : 'keeps the librarian'}`, async t => {
+    const p = await candidate(t, [...librarian, '[role: librarian] Okay. Which book is it?']);
+    await roleplay(p);
+    const asked = p.turns.length;
+    const reply = await p.reply(words);
+    if (switches) {
+      assert.equal(reply, morganOpening);
+      assert.equal(p.turns.length, asked);
+      assert.equal(openings(p), 1);
+    } else {
+      assert.equal(reply, 'Okay. Which book is it?');
+      assert.equal(openings(p), 0);
+      assert.deepEqual([p.lastPlanned().speaker, p.lastPlanned().role], ['role', 'the librarian']);
+    }
+  });
+}
+
 test('“Now I want to do the planned practice with Morgan” enters Morgan’s scene once, and the kept decision cites the heard offer', async t => {
   const p = await candidate(t, librarian);
   await roleplay(p);

@@ -75,35 +75,49 @@ const negated = /\b(?:not|never|cannot|yet|later)\b|n't\b/;
 // Hesitations are not boundaries: “I don’t want to, um, call Morgan” and “I don’t want to… call Morgan” are one refusal.
 const hesitation = /(?:\s*[,.…—–]+)?\s*\b(?:u+m+|u+h+|e+r+m*|h+m+|a+h+|you know|i mean)\b\s*(?:[,.…—–]+\s*)?|\s*(?:\.{2,}|…|—|–|\s-\s)\s*/g;
 // A clause that breaks off mid-phrase continues in the next one: “I don’t want to, call Morgan”.
+const questionClause = /^(?:what|how|which|why|who|where|when|should (?:i|we)|do i|did i|do you think|is it)\b/;
 const unfinished = /\b(?:to|want|wanna|gonna|going|really|just|not|never|don't|do not|can't|cannot|won't|will not|i)$/;
-function clauses(words: string) {
-  const parts = words.replace(hesitation, ' ').split(/[,.;:!?]+|\b(?:but|and then)\b/).map(part => part.trim()).filter(Boolean);
-  const joined: string[] = [];
-  for (const part of parts) {
-    const last = joined.at(-1);
-    if (last !== undefined && unfinished.test(last)) joined[joined.length - 1] = last + ' ' + part;
-    else joined.push(part);
-  }
-  return joined;
+/**
+ * The turn’s sentences, each split into clauses. A hesitation is not a boundary, a clause that breaks off mid-phrase
+ * continues in the next one, and an “or” clause stays with the alternative before it (“Should I stay here, or call
+ * Morgan?” is one question). `asking` marks a question: one that starts with a question word, or that ends with “?” and
+ * offers alternatives.
+ */
+function sentences(words: string) {
+  return [...words.replace(hesitation, ' ').matchAll(/[^.;!?]+[.;!?]*/g)].map(([sentence]) => {
+    const parts = sentence.replace(/[.;!?]+$/, '').split(/[,:]+|\b(?:but|and then)\b/).map(part => part.trim()).filter(Boolean);
+    const clauses: string[] = [];
+    for (const part of parts) {
+      const last = clauses.at(-1);
+      if (last !== undefined && (unfinished.test(last) || /^or\b/.test(part))) clauses[clauses.length - 1] = last + ' ' + part;
+      else clauses.push(part);
+    }
+    const lead = clauses.find(clause => !/^(?:actually|okay|ok|so|well|oh|sorry|right|hmm|no|yes|yeah)$/.test(clause)) ?? '';
+    const asking = questionClause.test(lead) || (/\?\s*$/.test(sentence) && /\bor\b/.test(sentence));
+    return { clauses, asking };
+  }).filter(sentence => sentence.clauses.length);
 }
 const switchClause = new RegExp(String.raw`\b${switchTarget}`);
 const choiceClause = new RegExp(String.raw`\b(?:start|do|try|go back to|back to|switch to|move on to|practi[cs]e|call|talk to)\b.*\b${plannedPractice}\b`);
 const stayClause = /\b(?:stay|keep (?:going|practi[cs]ing|playing)) (?:with|as)\b/;
-const questionClause = /^(?:what|how|which|why|who|where|when|should i|do i|did i)\b/;
 // A bare “no”, “wait”, “not yet” or “never mind” takes back a choice made earlier in the same turn.
 const retraction = /^(?:(?:actually|oh|sorry|okay|ok)\s+)*(?:no|nope|not yet|not now|wait|never ?mind|scratch that|forget (?:it|that)|i(?:'ve| have)? changed my mind)$/;
 
 /**
  * The student’s last word on switching to the planned practice, clause by clause, so a change of mind counts: “I can’t
- * call Morgan. Actually, I’ve changed my mind. Call Morgan now” chooses, and “Call Morgan… no, not yet” declines. A
- * question about it (“What could I say to my supervisor?”) is neither: the coach answers, and the student decides.
+ * call Morgan. Actually, I’ve changed my mind. Call Morgan now” chooses, and “Call Morgan, no” declines. A question about
+ * it (“What could I say to my supervisor?”, “Should I stay here, or call Morgan?”) is neither: the coach answers, and the
+ * student decides. A clause that offers Morgan as one alternative (“stay here or call Morgan”) does not choose it.
  */
 function switchIntent(words: string): 'choose' | 'decline' | undefined {
   let intent: 'choose' | 'decline' | undefined;
-  for (const clause of clauses(words)) {
-    if (stayClause.test(clause) || (negated.test(clause) && switchClause.test(clause))) intent = 'decline';
-    else if (!questionClause.test(clause) && choiceClause.test(clause)) intent = 'choose';
-    else if (intent === 'choose' && retraction.test(clause)) intent = 'decline';
+  for (const { clauses, asking } of sentences(words)) {
+    if (asking) continue;
+    for (const clause of clauses) {
+      if (stayClause.test(clause) || (negated.test(clause) && switchClause.test(clause))) intent = 'decline';
+      else if (!questionClause.test(clause) && !/\bor\b/.test(clause) && choiceClause.test(clause)) intent = 'choose';
+      else if (intent === 'choose' && retraction.test(clause)) intent = 'decline';
+    }
   }
   return intent;
 }
