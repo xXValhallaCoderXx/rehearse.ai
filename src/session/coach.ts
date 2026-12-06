@@ -107,12 +107,22 @@ function sentences(words: string) {
   }).filter(sentence => sentence.clauses.length);
 }
 const switchClause = new RegExp(String.raw`\b${switchTarget}`);
-const choiceClause = new RegExp(String.raw`\b(?:start|do|try|go back to|back to|switch to|move on to|practi[cs]e|call|talk to)\b.*\b${plannedPractice}\b`);
+// A choice is a direct request, in the shape wantsToStart accepts: the clause opens with it, after fillers and an optional
+// lead such as “let’s” or “can we”. “Call” and “Morgan” elsewhere in a clause (“on the call with Morgan”, “if I call
+// Morgan”) are not a choice.
+const askLead = String.raw`(?:let's|let us|can (?:i|we)|could (?:i|we)|may (?:i|we)|shall (?:i|we))`;
+const requestLead = String.raw`(?:${askLead}|i(?:'d| would) (?:really )?like to|i (?:just |really )?(?:want|need) to|i wanna|i(?:'m| am) ready to|i(?:'ll| will)|(?:i|we) should)`;
+const requestFiller = String.raw`(?:actually|okay|ok|so|now|then|yes|yeah|no|right|alright|all right|please|just|well|oh|i think|maybe)`;
+const choiceVerb = String.raw`(?:start|do|try|go back to|back to|switch to|move on to|practi[cs]e|call|talk to)`;
+const requestClause = new RegExp(String.raw`^(?:${requestFiller}\s+)*(?:${requestLead}\s+)?(?:(?:now|just|please|go ahead and)\s+)*${choiceVerb}\b.*\b${plannedPractice}\b`);
+// After a time preface, an asked request still counts: “Before we finish can we call Morgan?”
+const prefacedRequest = new RegExp(String.raw`^(?:before|after|once|now that|since|while)\b.*?\b(${askLead}\b.*)$`);
+const requests = (clause: string) => requestClause.test(clause) || requestClause.test(prefacedRequest.exec(clause)?.[1] ?? '');
 const stayClause = /\b(?:stay|keep (?:going|practi[cs]ing|playing)) (?:with|as)\b/;
-// A clause that starts like this is never itself a choice: “If I call Morgan, what do I say?”
-const subordinate = /^(?:if|when|whenever|once|before|after|because|until|unless)\b/;
 // A self-correction ends a question part-way: “Should I stay here, actually, I’ve changed my mind, call Morgan now.” An
-// abandoned question always ends it; a marker such as “actually” ends it unless the sentence still ends as a question.
+// abandoned question always ends it. A marker such as “actually” ends it only when a fresh request follows in the same
+// sentence and the sentence does not still end as a question, so “What should I say, actually, on the call with Morgan.”
+// stays a request for words.
 const abandoned = /^(?:(?:actually|oh|sorry|okay|ok|no)\s+)*(?:never ?mind|scratch that|forget (?:it|that)|i(?:'ve| have)? changed my mind)\b/;
 const correction = /^(?:actually|okay|ok|oh|no|nope|wait)\b/;
 // A bare “no”, “wait”, “not yet” or “never mind” takes back a choice made earlier in the same turn.
@@ -129,11 +139,11 @@ function switchIntent(words: string): 'choose' | 'decline' | undefined {
   let intent: 'choose' | 'decline' | undefined;
   for (const { clauses, asking, question } of sentences(words)) {
     let inQuestion = asking;
-    for (const clause of clauses) {
-      if (inQuestion && (abandoned.test(clause) || (!question && correction.test(clause)))) inQuestion = false;
+    for (const [i, clause] of clauses.entries()) {
+      if (inQuestion && (abandoned.test(clause) || (!question && correction.test(clause) && clauses.slice(i).some(requests)))) inQuestion = false;
       if (inQuestion) continue;
       if (stayClause.test(clause) || (negated.test(clause) && switchClause.test(clause))) intent = 'decline';
-      else if (!questionClause.test(clause) && !subordinate.test(clause) && !/\bor\b/.test(clause) && choiceClause.test(clause)) intent = 'choose';
+      else if (!questionClause.test(clause) && !/\bor\b/.test(clause) && requests(clause)) intent = 'choose';
       else if (intent === 'choose' && retraction.test(clause)) intent = 'decline';
     }
   }

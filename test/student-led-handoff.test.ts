@@ -117,6 +117,18 @@ for (const words of ['Should I stay here? Actually, call Morgan.', 'Should I sta
   });
 }
 
+// Review of 9348403: a request after a time preface hands off, with or without the comma.
+for (const words of ['Before we finish can we call Morgan?', 'Before we finish, can we call Morgan?']) {
+  test(`“${words}” hands off once, without the model`, async t => {
+    const p = await candidate(t, librarian);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply(words), morganOpening);
+    assert.equal(p.turns.length, asked);
+    assert.equal(openings(p), 1);
+  });
+}
+
 // Reviews of 33608fd and 94c0ebe: a following “no” takes the choice back, with or without a hesitation before it. A later,
 // separate “Call Morgan.” still starts Morgan once.
 for (const words of ['Call Morgan, no.', 'Call Morgan, um, no.']) {
@@ -185,8 +197,10 @@ test('“Now I want to do the planned practice with Morgan” enters Morgan’s 
   assert.deepEqual(p.events.filter(e => e.type === 'recap.delivery').map(e => e.delivery), ['confirmed']);
 });
 
+// Review of 9348403: “on the call with Morgan” is a noun phrase, so the period version is still a request for words.
 for (const where of ['introduction', 'role-play'] as const) {
-  for (const words of ['What could I say to my supervisor?', 'What do I say when I call Morgan?']) {
+  for (const words of ['What could I say to my supervisor?', 'What do I say when I call Morgan?',
+    'What should I say, actually, on the call with Morgan?', 'What should I say, actually, on the call with Morgan.']) {
     test(`asking for words gives help and leaves the start to the student: ${where}, “${words}”`, async t => {
       const help = '[coach] You could say, “Hi Morgan, I’m sick and can’t come in today.” Want to use that?';
       const p = await candidate(t, where === 'role-play' ? [...librarian, help, '[role: librarian] Which book is it?'] : [help]);
