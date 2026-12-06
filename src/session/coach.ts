@@ -110,14 +110,20 @@ const switchClause = new RegExp(String.raw`\b${switchTarget}`);
 // A choice is a direct request, in the shape wantsToStart accepts: the clause opens with it, after fillers and an optional
 // lead such as “let’s” or “can we”. “Call” and “Morgan” elsewhere in a clause (“on the call with Morgan”, “if I call
 // Morgan”) are not a choice.
-const askLead = String.raw`(?:let's|let us|can (?:i|we)|could (?:i|we)|may (?:i|we)|shall (?:i|we))`;
-const requestLead = String.raw`(?:${askLead}|i(?:'d| would) (?:really )?like to|i (?:just |really )?(?:want|need) to|i wanna|i(?:'m| am) ready to|i(?:'ll| will)|(?:i|we) should)`;
+const askLead = String.raw`(?:let's|let us|(?:can|could|may|shall) (?:i|we)|(?:can|could|would|will) you)`;
+const requestLead = String.raw`(?:${askLead}|i(?:'d| would) (?:really )?(?:like|prefer|love) to|i(?:'d| would) rather|i (?:just |really )?(?:want|need) to|i wanna|i(?:'m| am) ready to|i(?:'ll| will)|(?:i|we) should)`;
 const requestFiller = String.raw`(?:actually|okay|ok|so|now|then|yes|yeah|no|right|alright|all right|please|just|well|oh|i think|maybe)`;
 const choiceVerb = String.raw`(?:start|do|try|go back to|back to|switch to|move on to|practi[cs]e|call|talk to)`;
 const requestClause = new RegExp(String.raw`^(?:${requestFiller}\s+)*(?:${requestLead}\s+)?(?:(?:now|just|please|go ahead and)\s+)*${choiceVerb}\b.*\b${plannedPractice}\b`);
-// After a time preface, an asked request still counts: “Before we finish can we call Morgan?”
-const prefacedRequest = new RegExp(String.raw`^(?:before|after|once|now that|since|while)\b.*?\b(${askLead}\b.*)$`);
-const requests = (clause: string) => requestClause.test(clause) || requestClause.test(prefacedRequest.exec(clause)?.[1] ?? '');
+// After a time preface, an asked request still counts: “Before we finish can we call Morgan?”. Words the learner is
+// quoting are not a request: “After I say ‘can we call Morgan’, what happens?”, with or without the quotation marks.
+const prefacedRequest = new RegExp(String.raw`^(?:before|after|once|now that|since|while)\b(.*?)\b(${askLead}\b.*)$`);
+const quoting = /['"‘’“”]|\b(?:say|says|said|saying|ask|asks|asked|asking|tell|tells|told|hear|hears|heard|mean|means|type|write|use|try)\b/;
+function prefaced(clause: string) {
+  const [, preface = '', request = ''] = prefacedRequest.exec(clause) ?? [];
+  return !quoting.test(preface) && requestClause.test(request);
+}
+const requests = (clause: string) => requestClause.test(clause) || prefaced(clause);
 const stayClause = /\b(?:stay|keep (?:going|practi[cs]ing|playing)) (?:with|as)\b/;
 // A self-correction ends a question part-way: “Should I stay here, actually, I’ve changed my mind, call Morgan now.” An
 // abandoned question always ends it. A marker such as “actually” ends it only when a fresh request follows in the same

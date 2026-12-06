@@ -108,7 +108,8 @@ test('choosing the planned practice, declining it, and asking about it are told 
     'i can\'t call morgan. actually, i\'ve changed my mind. call morgan now.', 'should i stay here? actually, call morgan.',
     'should i stay here, actually, i\'ve changed my mind, call morgan now.', 'should i stay here? actually, i\'ve changed my mind, call morgan now.',
     'should i stay here, actually call morgan now.', 'what do i say, okay, call morgan.', 'call morgan, um, now.', 'call morgan, um, no. call morgan.',
-    'before we finish can we call morgan?', 'before we finish, can we call morgan?', 'i\'d really like to call morgan.', 'i think i\'ll call morgan now.'])
+    'before we finish can we call morgan?', 'before we finish, can we call morgan?', 'i\'d really like to call morgan.', 'i think i\'ll call morgan now.',
+    'could you switch to morgan now?', 'could we switch to morgan now?', 'i\'d prefer to call morgan now.', 'i\'d rather call morgan.'])
     assert.ok(wantsPlannedPractice(words), words);
   for (const words of ['don\'t switch to morgan yet. stay with the librarian.', 'not yet, morgan later.', 'what could i say to my supervisor?',
     'should i stay here or call morgan?', 'should i stay here, or call morgan?', 'can we stay here, or call morgan?', 'call morgan, no.',
@@ -116,6 +117,8 @@ test('choosing the planned practice, declining it, and asking about it are told 
     'what should i say, actually, if i call morgan?', 'i\'m not ready, um, to call morgan.',
     'what should i say, actually, on the call with morgan?', 'what should i say, actually, on the call with morgan.',
     'what should i say on the call with morgan.', 'if i want to call morgan, what do i say?', 'if i call morgan what do i say?',
+    'after i say “can we call morgan”, what happens?', 'after i say can we call morgan, what happens?', 'after i say can we call morgan what happens',
+    'can you tell me what to say to morgan?', 'what would you say to morgan?',
     'i\'m not ready to call morgan yet.', 'i can\'t call morgan yet.', 'i won\'t call morgan now.', 'i don\'t want to, um, call morgan.',
     'i don\'t want to… call morgan.', 'call morgan. no, wait, not yet.', 'what do i say? okay, maybe not morgan yet.',
     'what do i say when i call morgan?', 'how do i start the call with morgan?', 'should i call morgan now?', 'i want to try the library'])

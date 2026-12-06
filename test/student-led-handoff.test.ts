@@ -117,8 +117,9 @@ for (const words of ['Should I stay here? Actually, call Morgan.', 'Should I sta
   });
 }
 
-// Review of 9348403: a request after a time preface hands off, with or without the comma.
-for (const words of ['Before we finish can we call Morgan?', 'Before we finish, can we call Morgan?']) {
+// Reviews of 9348403 and f87516f: a request after a time preface, or one asked of the coach, hands off.
+for (const words of ['Before we finish can we call Morgan?', 'Before we finish, can we call Morgan?', 'Could you switch to Morgan now?',
+  'Could we switch to Morgan now?', 'I’d prefer to call Morgan now.']) {
   test(`“${words}” hands off once, without the model`, async t => {
     const p = await candidate(t, librarian);
     await roleplay(p);
@@ -126,6 +127,20 @@ for (const words of ['Before we finish can we call Morgan?', 'Before we finish, 
     assert.equal(await p.reply(words), morganOpening);
     assert.equal(p.turns.length, asked);
     assert.equal(openings(p), 1);
+  });
+}
+
+// Review of f87516f: a request the learner is quoting is a question about it, with or without punctuation.
+for (const question of ['After I say “can we call Morgan”, what happens?', 'After I say can we call Morgan, what happens?',
+  'After I say can we call Morgan what happens']) {
+  test(`a quoted request is a question for the coach: “${question}”`, async t => {
+    const p = await candidate(t, [...librarian, '[coach] Morgan would answer as your supervisor. Want to try it now?']);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply(question), 'Coach here. Morgan would answer as your supervisor. Want to try it now?');
+    assert.equal(p.turns.length, asked + 1);
+    assert.equal(openings(p), 0);
+    assert.deepEqual(roles(p), ['the librarian']);
   });
 }
 
