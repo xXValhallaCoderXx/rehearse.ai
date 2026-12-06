@@ -225,11 +225,17 @@ const awayReason = [
 const pauseLead = String.raw`^(?:(?:sorry|okay|ok|um+|uh+|oh|oops)[, ]+)*`;
 const holdThenReason = new RegExp(String.raw`${pauseLead}${holdWord}[,.;:!—–… ]+(${awayReason})[.!… ]*$`);
 const reasonThenHold = new RegExp(String.raw`${pauseLead}(${awayReason})[,.;:!—–… ]+${holdWord}[.!… ]*$`);
-// Words that answer Morgan or the coach. A reason that carries one (“…check my schedule, four works”) is not a pause.
-const answerWords = /\b(?:yes|yeah|yep|sure|okay|ok|works|fine|agreed?|deal|no|nope|leave (?:it|tomorrow) open|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon)|\d{1,2}(?::\d\d)?|o'clock|am|pm)\b/;
+// An answer to Morgan or the coach. Inside the reason only a whole answer phrase counts (“…my schedule four works”), so
+// “I am looking for my card” and “my two library cards” stay reasons. A clause after a comma is an answer when it
+// starts like one (“…, four works”, “…, yes”), not when it adds detail (“…, it’s in my bag”).
+const hour = String.raw`(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|\d{1,2}(?::\d\d)?)(?: o'clock| ?[ap]\.?m\.?)?`;
+const answerPhrase = new RegExp(String.raw`\b(?:yes|yeah|yep|sure|(?:at )?${hour} (?:works|is (?:fine|good|ok(?:ay)?)|sounds good|then)|leave (?:it|tomorrow) open)\b`);
+const answerClause = new RegExp(String.raw`^(?:(?:actually|so|and|but|well|oh)\s+)*(?:yes|yeah|yep|sure|okay|ok|fine|deal|agreed|no|nope|that works|leave (?:it|tomorrow) open|(?:at )?${hour})\b`);
 function holdForReason(s: string) {
   const reason = (holdThenReason.exec(s) ?? reasonThenHold.exec(s))?.[1];
-  return reason !== undefined && !answerWords.test(reason);
+  if (reason === undefined) return false;
+  const [own, ...added] = reason.split(/\s*,\s*/);
+  return !answerPhrase.test(own) && !added.some(clause => answerClause.test(clause) || answerPhrase.test(clause));
 }
 /** A request to pause the call. Unlike holdRequested, which the stop rules also use, it accepts a reason. */
 export const pauseRequested = (s: string) => holdRequested(s) || holdForReason(s);

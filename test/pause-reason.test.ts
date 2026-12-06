@@ -11,8 +11,10 @@ import { candidate, librarian, morganVoice, roleplay } from './fixtures/student-
  * away, and “go on” resumes the same conversation. This affects both coaches: the shared tests run on the arm that
  * REHEARSE_TEST_ARM selects, and the librarian role-play always runs on the student-led coach.
  */
-// The first is the comparison’s own wording, without “I”.
-const pauses = ['Hold on. Need to find my card.', 'Hold on, I need to find my card.', 'Wait, someone’s at the door.'];
+// The first is the comparison’s own wording, without “I”. The last two come from the review of d6677d1, where “am” and
+// “two” inside the reason were read as answers.
+const pauses = ['Hold on. Need to find my card.', 'Hold on, I need to find my card.', 'Wait, someone’s at the door.',
+  'Hold on, I am looking for my card.', 'Hold on, I need to find my two library cards.'];
 const silence = 4000;
 const arm = testArm ? 'student-led' : 'scripted';
 
@@ -42,13 +44,16 @@ async function call(t: TestContext, gate: Promise<void>) {
 test('a pause names something away from the call; a question, a correction or scene words do not', () => {
   for (const words of [...pauses, 'Someone’s at the door, hold on.', 'Hang on, my phone is ringing.', 'One sec, I need to grab a pen.',
     'Wait a moment, let me check my schedule.', 'Hold on, I’m looking for my card.', 'Sorry, wait, there’s someone at the door.',
-    'I need to find my card, one sec.', 'Hold on, I need to think.', 'Wait, I can’t find my card.', 'Hold on.', 'Give me a moment.'])
+    'I need to find my card, one sec.', 'Hold on, I need to think.', 'Wait, I can’t find my card.', 'Hold on.', 'Give me a moment.',
+    'Hold on, I’m looking for my card.', 'Hold on, I need to find my card, it’s in my bag.', 'Hold on, I need to find my card, the two blue ones.',
+    'Hold on, I need to check my calendar for tomorrow.', 'Hold on, I need to open the door.', 'One sec, gotta find my card.'])
     assert.ok(pauseRequested(normalize(words)), words);
   for (const words of ['I had to wait for the bus.', 'Wait, I need to check in at five.', 'Hold on, can I change that to five?',
     'Wait, what do you mean?', 'Wait, I’m sick today.', 'Hold on, I need to get to school by five.', 'I need to find my card.',
     'Wait, I want to change it.', 'Wait, I need to check: can I do five?', 'Can you wait for me?',
     'Wait, I need to check my schedule. Actually, yes, four works.', 'Wait, I need to check my schedule, four works.',
-    'Hold on. Need to find my card. Okay, four is fine.'])
+    'Hold on. Need to find my card. Okay, four is fine.', 'Wait, I need to check my schedule four works.',
+    'Hold on, I need to find my card, yes, four is fine.', 'Hold on, I need to check my schedule, okay.'])
     assert.ok(!pauseRequested(normalize(words)), words);
   // The stop rules keep their own, unchanged hold check.
   for (const words of pauses) assert.ok(!holdRequested(normalize(words)) && !stopRequested(normalize(words), '', false), words);
