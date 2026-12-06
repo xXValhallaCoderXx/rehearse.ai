@@ -226,15 +226,15 @@ const pauseLead = String.raw`^(?:(?:sorry|okay|ok|um+|uh+|oh|oops)[, ]+)*`;
 const holdThenReason = new RegExp(String.raw`${pauseLead}${holdWord}[,.;:!—–… ]+(${awayReason})[.!… ]*$`);
 const reasonThenHold = new RegExp(String.raw`${pauseLead}(${awayReason})[,.;:!—–… ]+${holdWord}[.!… ]*$`);
 // An answer to Morgan or the coach ends a pause before it starts: the scene must hear it. Each clause of the reason is
-// read the way the scene reads a turn, so “…my schedule, actually I can call at four” and “…, okay” are answers while
-// “I am looking for my card”, “my two library cards” and “it’s in my bag” stay reasons. A run-on answer the scene does
-// not split (“…my schedule four works”) is caught as a whole phrase.
+// read the way the scene reads a turn, so “…my schedule, actually I can call at four”, “…, okay” and “…, actually no”
+// (which the scene clarifies) are answers, while “I am looking for my card”, “my two library cards” and “it’s in my bag”
+// stay reasons. A run-on answer the scene does not split (“…my schedule four works”) is caught as a whole phrase.
 const hour = String.raw`(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|\d{1,2}(?::\d\d)?)(?: o'clock| ?[ap]\.?m\.?)?`;
 const answerPhrase = new RegExp(String.raw`\b(?:yes|yeah|yep|sure|(?:at )?${hour} (?:works|is (?:fine|good|ok(?:ay)?)|sounds good|then)|leave (?:it|tomorrow) open)\b`);
 function answers(clause: string) {
   if (answerPhrase.test(clause)) return true;
   const { choice, readBack, explanation } = sceneTurn(clause, { expectsTime: true });
-  return readBack || !!explanation || (choice.kind !== 'other' && choice.kind !== 'uncertain');
+  return readBack || !!explanation || choice.kind !== 'other';
 }
 function holdForReason(s: string) {
   const reason = (holdThenReason.exec(s) ?? reasonThenHold.exec(s))?.[1];

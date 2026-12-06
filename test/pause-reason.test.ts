@@ -46,7 +46,8 @@ test('a pause names something away from the call; a question, a correction or sc
     'Wait a moment, let me check my schedule.', 'Hold on, I’m looking for my card.', 'Sorry, wait, there’s someone at the door.',
     'I need to find my card, one sec.', 'Hold on, I need to think.', 'Wait, I can’t find my card.', 'Hold on.', 'Give me a moment.',
     'Hold on, I’m looking for my card.', 'Hold on, I need to find my card, it’s in my bag.', 'Hold on, I need to find my card, the two blue ones.',
-    'Hold on, I need to check my calendar for tomorrow.', 'Hold on, I need to open the door.', 'One sec, gotta find my card.'])
+    'Hold on, I need to check my calendar for tomorrow.', 'Hold on, I need to open the door.', 'One sec, gotta find my card.',
+    'Hold on, I need to find my card, no wait, it’s in my bag.'])
     assert.ok(pauseRequested(normalize(words)), words);
   for (const words of ['I had to wait for the bus.', 'Wait, I need to check in at five.', 'Hold on, can I change that to five?',
     'Wait, what do you mean?', 'Wait, I’m sick today.', 'Hold on, I need to get to school by five.', 'I need to find my card.',
@@ -55,7 +56,8 @@ test('a pause names something away from the call; a question, a correction or sc
     'Hold on. Need to find my card. Okay, four is fine.', 'Wait, I need to check my schedule four works.',
     'Hold on, I need to find my card, yes, four is fine.', 'Hold on, I need to check my schedule, okay.',
     'Wait, I need to check my schedule, actually I can call at four.', 'Wait, I need to check my schedule, actually I can call at five.',
-    'Wait, I need to check my schedule, I can do four.', 'Hold on, I need to check, leave it open.'])
+    'Wait, I need to check my schedule, I can do four.', 'Hold on, I need to check, leave it open.',
+    'Wait, I need to check my schedule, actually no.', 'Wait, I need to check my schedule. Actually no.', 'Wait, I need to check my schedule, no.'])
     assert.ok(!pauseRequested(normalize(words)), words);
   // The stop rules keep their own, unchanged hold check.
   for (const words of pauses) assert.ok(!holdRequested(normalize(words)) && !stopRequested(normalize(words), '', false), words);
@@ -175,6 +177,24 @@ describe(`ordinary turns that mention waiting stay dialogue (${arm} arm)`, { con
         [['agreed', offer.time, heard.playbackSeq, said.seq]]);
     });
   }
+
+  // Review of 94c0ebe: a negative reply after the reason is an answer too. The scene asks for clarification once, and no
+  // time or agreement is inferred, with either punctuation.
+  it('Morgan’s scene: “…, actually no.” and “…. Actually no.” get the same single clarification and no decision', async t => {
+    const replies: string[] = [];
+    for (const words of ['Wait, I need to check my schedule, actually no.', 'Wait, I need to check my schedule. Actually no.']) {
+      const p = await heardFour(t);
+      const started = p.events.filter(e => e.type === 'reply.planned').length;
+      const reply = await p.reply(words);
+      assert.ok(reply.length > 0, `the scene answers “${words}”`);
+      await delay(300);
+      assert.equal(p.events.filter(e => e.type === 'reply.planned').length, started + 1, `one reply to “${words}”`);
+      assert.deepEqual(p.decisions(), [], `no decision for “${words}”`);
+      assert.ok(!p.events.some(e => e.type === 'time.proposed' && e.by === 'caller'), `no time inferred from “${words}”`);
+      replies.push(reply);
+    }
+    assert.equal(replies[0], replies[1]);
+  });
 
   for (const words of ['Wait, I need to check my schedule, actually I can call at five.', 'Wait, I need to check my schedule. Actually I can call at five.']) {
     it(`Morgan’s scene: “${words}” proposes five, agreed only once Morgan’s acceptance plays`, async t => {
