@@ -103,31 +103,35 @@ for (const question of ['Should I stay here or call Morgan?', 'Should I stay her
   });
 }
 
-test('“Should I stay here? Actually, call Morgan.” hands off once, without the model', async t => {
-  const p = await candidate(t, librarian);
-  await roleplay(p);
-  const asked = p.turns.length;
-  assert.equal(await p.reply('Should I stay here? Actually, call Morgan.'), morganOpening);
-  assert.equal(p.turns.length, asked);
-  assert.equal(openings(p), 1);
-});
+// Reviews of 33608fd and 94c0ebe: a separate instruction, or a self-correction part-way through the question, still
+// hands off, whether recognition puts a question mark or a comma after “here”.
+for (const words of ['Should I stay here? Actually, call Morgan.', 'Should I stay here? Actually, I’ve changed my mind, call Morgan now.',
+  'Should I stay here, actually, I’ve changed my mind, call Morgan now.']) {
+  test(`“${words}” hands off once, without the model`, async t => {
+    const p = await candidate(t, librarian);
+    await roleplay(p);
+    const asked = p.turns.length;
+    assert.equal(await p.reply(words), morganOpening);
+    assert.equal(p.turns.length, asked);
+    assert.equal(openings(p), 1);
+  });
+}
 
-// Review of 33608fd: a following “no” takes a choice back; incidental filler before it does not.
-for (const [words, switches] of [['Call Morgan, no.', false], ['Call Morgan, um, no.', true]] as const) {
-  test(`“${words}” ${switches ? 'switches to Morgan once' : 'keeps the librarian'}`, async t => {
+// Reviews of 33608fd and 94c0ebe: a following “no” takes the choice back, with or without a hesitation before it. A later,
+// separate “Call Morgan.” still starts Morgan once.
+for (const words of ['Call Morgan, no.', 'Call Morgan, um, no.']) {
+  test(`“${words}” keeps the librarian; a later “Call Morgan.” switches once`, async t => {
     const p = await candidate(t, [...librarian, '[role: librarian] Okay. Which book is it?']);
     await roleplay(p);
     const asked = p.turns.length;
     const reply = await p.reply(words);
-    if (switches) {
-      assert.equal(reply, morganOpening);
-      assert.equal(p.turns.length, asked);
-      assert.equal(openings(p), 1);
-    } else {
-      assert.equal(reply, 'Okay. Which book is it?');
-      assert.equal(openings(p), 0);
-      assert.deepEqual([p.lastPlanned().speaker, p.lastPlanned().role], ['role', 'the librarian']);
-    }
+    assert.equal(reply, 'Okay. Which book is it?');
+    assert.equal(openings(p), 0);
+    assert.deepEqual([p.lastPlanned().speaker, p.lastPlanned().role], ['role', 'the librarian']);
+    p.played(reply);
+    assert.equal(await p.reply('Call Morgan.'), morganOpening);
+    assert.equal(p.turns.length, asked + 1, 'only the retracted turn went to the model');
+    assert.equal(openings(p), 1);
   });
 }
 

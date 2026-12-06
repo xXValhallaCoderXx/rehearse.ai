@@ -105,17 +105,22 @@ test('choosing the planned practice, declining it, and asking about it are told 
   for (const words of ['now i want to do the planned practice with morgan.', 'call morgan.', 'okay, let\'s do the sick call.',
     'can i practise telling my supervisor now?', 'could i switch to morgan?', 'actually no, let\'s do the sick call.',
     'no, call morgan.', 'i don\'t have my card, but let\'s call morgan.', 'um, call morgan.', 'what do i say? okay, call morgan.',
-    'i can\'t call morgan. actually, i\'ve changed my mind. call morgan now.', 'should i stay here? actually, call morgan.', 'call morgan, um, no.'])
+    'i can\'t call morgan. actually, i\'ve changed my mind. call morgan now.', 'should i stay here? actually, call morgan.',
+    'should i stay here, actually, i\'ve changed my mind, call morgan now.', 'should i stay here? actually, i\'ve changed my mind, call morgan now.',
+    'should i stay here, actually call morgan now.', 'what do i say, okay, call morgan.', 'call morgan, um, now.', 'call morgan, um, no. call morgan.'])
     assert.ok(wantsPlannedPractice(words), words);
   for (const words of ['don\'t switch to morgan yet. stay with the librarian.', 'not yet, morgan later.', 'what could i say to my supervisor?',
     'should i stay here or call morgan?', 'should i stay here, or call morgan?', 'can we stay here, or call morgan?', 'call morgan, no.',
+    'call morgan, um, no.', 'call morgan. um, no.', 'should i stay here, or, um, call morgan?', 'if i call morgan, what do i say?',
+    'what should i say, actually, if i call morgan?', 'i\'m not ready, um, to call morgan.',
     'i\'m not ready to call morgan yet.', 'i can\'t call morgan yet.', 'i won\'t call morgan now.', 'i don\'t want to, um, call morgan.',
     'i don\'t want to… call morgan.', 'call morgan. no, wait, not yet.', 'what do i say? okay, maybe not morgan yet.',
     'what do i say when i call morgan?', 'how do i start the call with morgan?', 'should i call morgan now?', 'i want to try the library'])
     assert.ok(!wantsPlannedPractice(words), words);
   for (const words of ['don\'t switch to morgan yet. stay with the librarian.', 'stay with the librarian.', 'let\'s do morgan later.',
     'i\'m not ready to call morgan yet.', 'i can\'t call morgan yet.', 'i don\'t want to, um, call morgan.', 'call morgan. no, wait, not yet.',
-    'not now, keep going with the librarian.'])
+    'not now, keep going with the librarian.', 'call morgan, no.', 'call morgan, um, no.', 'call morgan, uh, not yet.',
+    'i\'m not ready, um, to call morgan.', 'i can\'t, um, call morgan.'])
     assert.ok(declinesSwitch(words), words);
   for (const words of ['can i return the book later?', 'not yet. can i keep my book longer?', 'i don\'t have my card.',
     'i can\'t call morgan. actually, i\'ve changed my mind. call morgan now.', 'no, call morgan.'])

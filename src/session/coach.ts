@@ -72,7 +72,9 @@ const switchTarget = String.raw`(?:morgan|switch|change|supervisor|boss|planned|
 // A clause that negates or defers what it names: “I’m not ready to call Morgan yet”, “I can’t call Morgan yet”,
 // “Morgan later”. A clause of its own, such as the “no” in “Actually no, let’s do the sick call”, negates nothing else.
 const negated = /\b(?:not|never|cannot|yet|later)\b|n't\b/;
-// Hesitations are not boundaries: “I don’t want to, um, call Morgan” and “I don’t want to… call Morgan” are one refusal.
+// A hesitation is a soft boundary. It joins what it separates (“I don’t want to, um, call Morgan”, “I’m not ready, um, to
+// call Morgan” are one refusal) unless a retraction follows it: “Call Morgan, um, no” takes the choice back.
+const soft = '\u0001';
 const hesitation = /(?:\s*[,.…—–]+)?\s*\b(?:u+m+|u+h+|e+r+m*|h+m+|a+h+|you know|i mean)\b\s*(?:[,.…—–]+\s*)?|\s*(?:\.{2,}|…|—|–|\s-\s)\s*/g;
 // A clause that breaks off mid-phrase continues in the next one: “I don’t want to, call Morgan”.
 const questionClause = /^(?:what|how|which|why|who|where|when|should (?:i|we)|do i|did i|do you think|is it)\b/;
@@ -84,22 +86,35 @@ const unfinished = /\b(?:to|want|wanna|gonna|going|really|just|not|never|don't|d
  * offers alternatives.
  */
 function sentences(words: string) {
-  return [...words.replace(hesitation, ' ').matchAll(/[^.;!?]+[.;!?]*/g)].map(([sentence]) => {
-    const parts = sentence.replace(/[.;!?]+$/, '').split(/[,:]+|\b(?:but|and then)\b/).map(part => part.trim()).filter(Boolean);
+  return [...words.replace(hesitation, soft).matchAll(/[^.;!?]+[.;!?]*/g)].map(([sentence]) => {
+    const parts = sentence.replace(/[.;!?]+$/, '').split(new RegExp(String.raw`(${soft})|[,:]+|\b(?:but|and then)\b`));
     const clauses: string[] = [];
-    for (const part of parts) {
+    let afterHesitation = false;
+    for (const raw of parts) {
+      if (raw === soft) { afterHesitation = true; continue; }
+      const part = raw?.trim();
+      if (!part) continue;
       const last = clauses.at(-1);
-      if (last !== undefined && (unfinished.test(last) || /^or\b/.test(part))) clauses[clauses.length - 1] = last + ' ' + part;
+      const joins = unfinished.test(last ?? '') || /^or\b/.test(part) || (afterHesitation && !retraction.test(part));
+      if (last !== undefined && joins) clauses[clauses.length - 1] = last + ' ' + part;
       else clauses.push(part);
+      afterHesitation = false;
     }
     const lead = clauses.find(clause => !/^(?:actually|okay|ok|so|well|oh|sorry|right|hmm|no|yes|yeah)$/.test(clause)) ?? '';
-    const asking = questionClause.test(lead) || (/\?\s*$/.test(sentence) && /\bor\b/.test(sentence));
-    return { clauses, asking };
+    const question = /\?\s*$/.test(sentence);
+    const asking = questionClause.test(lead) || (question && /\bor\b/.test(sentence));
+    return { clauses, asking, question };
   }).filter(sentence => sentence.clauses.length);
 }
 const switchClause = new RegExp(String.raw`\b${switchTarget}`);
 const choiceClause = new RegExp(String.raw`\b(?:start|do|try|go back to|back to|switch to|move on to|practi[cs]e|call|talk to)\b.*\b${plannedPractice}\b`);
 const stayClause = /\b(?:stay|keep (?:going|practi[cs]ing|playing)) (?:with|as)\b/;
+// A clause that starts like this is never itself a choice: “If I call Morgan, what do I say?”
+const subordinate = /^(?:if|when|whenever|once|before|after|because|until|unless)\b/;
+// A self-correction ends a question part-way: “Should I stay here, actually, I’ve changed my mind, call Morgan now.” An
+// abandoned question always ends it; a marker such as “actually” ends it unless the sentence still ends as a question.
+const abandoned = /^(?:(?:actually|oh|sorry|okay|ok|no)\s+)*(?:never ?mind|scratch that|forget (?:it|that)|i(?:'ve| have)? changed my mind)\b/;
+const correction = /^(?:actually|okay|ok|oh|no|nope|wait)\b/;
 // A bare “no”, “wait”, “not yet” or “never mind” takes back a choice made earlier in the same turn.
 const retraction = /^(?:(?:actually|oh|sorry|okay|ok)\s+)*(?:no|nope|not yet|not now|wait|never ?mind|scratch that|forget (?:it|that)|i(?:'ve| have)? changed my mind)$/;
 
@@ -107,15 +122,18 @@ const retraction = /^(?:(?:actually|oh|sorry|okay|ok)\s+)*(?:no|nope|not yet|not
  * The student’s last word on switching to the planned practice, clause by clause, so a change of mind counts: “I can’t
  * call Morgan. Actually, I’ve changed my mind. Call Morgan now” chooses, and “Call Morgan, no” declines. A question about
  * it (“What could I say to my supervisor?”, “Should I stay here, or call Morgan?”) is neither: the coach answers, and the
- * student decides. A clause that offers Morgan as one alternative (“stay here or call Morgan”) does not choose it.
+ * student decides. A clause that offers Morgan as one alternative (“stay here or call Morgan”) does not choose it, but a
+ * self-correction after the question is read again: “Should I stay here, actually, I’ve changed my mind, call Morgan now.”
  */
 function switchIntent(words: string): 'choose' | 'decline' | undefined {
   let intent: 'choose' | 'decline' | undefined;
-  for (const { clauses, asking } of sentences(words)) {
-    if (asking) continue;
+  for (const { clauses, asking, question } of sentences(words)) {
+    let inQuestion = asking;
     for (const clause of clauses) {
+      if (inQuestion && (abandoned.test(clause) || (!question && correction.test(clause)))) inQuestion = false;
+      if (inQuestion) continue;
       if (stayClause.test(clause) || (negated.test(clause) && switchClause.test(clause))) intent = 'decline';
-      else if (!questionClause.test(clause) && !/\bor\b/.test(clause) && choiceClause.test(clause)) intent = 'choose';
+      else if (!questionClause.test(clause) && !subordinate.test(clause) && !/\bor\b/.test(clause) && choiceClause.test(clause)) intent = 'choose';
       else if (intent === 'choose' && retraction.test(clause)) intent = 'decline';
     }
   }
