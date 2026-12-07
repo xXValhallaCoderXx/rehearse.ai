@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { KeptEnding } from '../src/session/contract.ts';
 import { checkpointLine, greeting, recapWording, reflection } from '../src/session/script.ts';
 import type { Respond } from '../src/voice/relay.ts';
-import { harness, until } from './fixtures/relay.ts';
+import { harness, testArm, until } from './fixtures/relay.ts';
 
 const fourRecap = 'You agreed to check in at four o’clock.';
 const fiveRecap = 'You agreed to check in at five o’clock.';
@@ -316,7 +316,8 @@ test('repeated unrelated remarks reach a bounded choice of help, retry or exit',
   const p = await call(t);
   await p.play(await offerFour(p));
   const first = await p.turn('The buses are all delayed today.');
-  assert.match(first, /(?:four|check.in).*\?/i);
+  // The scripted arm restates Morgan’s question first. The student-led coach answers words the scene cannot place.
+  assert.match(first, testArm ? /example/i : /(?:four|check.in).*\?/i);
   let help = await p.turn('I left my notebook on the train.');
   if (!/example/i.test(help)) help = await p.turn('My umbrella is somewhere on the bus.');
   assert.match(help, /example/i);

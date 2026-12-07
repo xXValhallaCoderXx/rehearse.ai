@@ -7,9 +7,13 @@ export type Preferences = {
 /** The application allocates this identity before asking a responder for text. */
 export type ReplyRef = { runId: string; attemptId: string; replyId: string };
 
-/** throughText is the planned prefix through the words that convey the fact. */
+/**
+ * throughText is the planned prefix through the words that convey the fact. In the opt-in student-led preview,
+ * a `role` reply speaks a clearly named practice role in Morgan’s voice; the baseline never uses it.
+ */
 export type PlannedReply = ReplyRef & {
-  speaker: 'morgan' | 'coach';
+  speaker: 'morgan' | 'coach' | 'role';
+  role?: string;
   text: string;
   pace: Preferences['pace'];
   accepts?: { proposalSeq: number; throughText: string };

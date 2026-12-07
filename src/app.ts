@@ -5,7 +5,7 @@ import type { ParsedUrlQuery } from 'node:querystring';
 import twilio from 'twilio';
 import { WebSocketServer } from 'ws';
 import { createMorganResponder } from './model/morgan.ts';
-import { Calls } from './voice/calls.ts';
+import { Calls, type Arm } from './voice/calls.ts';
 import { redactedRecord } from './voice/relay.ts';
 import type { Observe, RelaySession, Respond, SceneOptions } from './voice/relay.ts';
 
@@ -14,7 +14,9 @@ const endPath = '/twilio/voice/end';
 const relayPath = '/twilio/relay/';
 const maxBytes = 64 * 1024;
 
-type Options = SceneOptions & { publicBaseUrl?: string; authToken?: string; respond?: Respond; observe?: Observe; callbackGraceMs?: number };
+/** `assignArm` enables the opt-in REH-21 preview. Only `server.ts` sets it, from the deployment’s environment. */
+type Options = SceneOptions & { publicBaseUrl?: string; authToken?: string; respond?: Respond; observe?: Observe;
+  callbackGraceMs?: number; assignArm?: () => Arm };
 
 function publicOrigin(value?: string) {
   if (!value) return;
@@ -42,7 +44,7 @@ export function createApp(options: Options = {}) {
   const observe: Observe = options.observe ?? (record =>
     console.log(JSON.stringify({ at: new Date().toISOString(), ...redactedRecord(record) })));
   const respond: Respond = options.respond ?? ((turn, signal) => createMorganResponder()(turn, signal));
-  const calls = new Calls(observe, respond, options.callbackGraceMs ?? 30_000, options);
+  const calls = new Calls(observe, respond, options.callbackGraceMs ?? 30_000, options, options.assignArm);
   const sockets = new WebSocketServer({ noServer: true, clientTracking: false, maxPayload: maxBytes });
 
   function signed(request: IncomingMessage, externalUrl: string, params: ParsedUrlQuery, route: 'voice' | 'end' | 'relay') {

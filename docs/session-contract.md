@@ -82,3 +82,22 @@ Pass a synchronous `recap(ending: KeptEnding): string` to `createApp` to supply 
 A clear spoken exit ends any stage immediately as `stop`, including a hold, replay or recap. A softened request such as “If you don’t mind, please stop the call” is still an exit. A hypothetical (“If I stumble, end the call”) or a question about the controls (“What’s the difference between pause and stop?”) is not. The coach answers a question about the controls and the pending question resumes. It cancels active and queued speech and closes the session once. A connected call ends as `completed` after full, attributed playback of its own recap. The first keep starts one 30-second deadline. Expiry ends the connected call as `recap_timeout`. `recap.delivery` cites the keep sequence and reports `confirmed` on completion or `unconfirmed` on stop, hang-up, transport loss or expiry. The existing disconnect grace period distinguishes signed hang-up from transport loss.
 
 Run `npm test` to exercise both ending orders, partial and stale playback, delayed generation and coaching, detours and question recovery, thinking time, pace and terminal delivery through the signed adapter.
+
+## Student-led preview (REH-21)
+
+The student-led coach is an opt-in preview for comparison with the scripted rehearsal. The shared line never serves it. `createApp` serves the baseline unless it is given `coach`, or `assignArm`. Only `src/server.ts` sets `assignArm`, and only when the deployment sets `REHEARSE_PREVIEW_ARMS=paired`. Paired calls alternate the two arms in pairs, the first arm of each pair at random. The TwiML is the same for both arms. Neither arm is announced. `arm.assigned` is logged at connect.
+
+| | Scripted baseline | Student-led preview |
+| --- | --- | --- |
+| Shared student context ([`eval/reh-21/context.json`](../eval/reh-21/context.json)) | Not read | Read once into the coach greeting and instructions |
+| Model, voices, turn settings | `gpt-5.4-mini`; Morgan and coach Flash v2 voices; Relay defaults | The same. A practice role speaks in Morgan’s voice. |
+| Coach replies | Fixed wording | Model replies, at most two short sentences. The coach can ask one clarifying question, offer a phrase, or play a named role. |
+| Morgan’s scene, times and agreements | Application | The same application paths |
+
+The coach replaces only the scripted coaching turns: the greeting, the introduction except a whole request to start, help and example requests, and the words the scene cannot place. A coach turn during Morgan’s scene supersedes her pending offer, as the scripted help does. A following “okay” returns to Morgan, and only a restatement heard through the time can settle it.
+
+Each coach reply starts with a tag, `[coach]` or `[role: the …]`. The tag is resolved before any word is sent, and never sent. A malformed tag, or a role named Morgan, falls back to the coach. A new role starts the student’s own practice (`open`). It clears Morgan’s proposal and decision in that attempt, and records `choice.reopened` when there was one. The application says “I’ll be the …” before the role’s first words. The first complete role line is the checkpoint (`O1`, `O2`, …) that “try again” replays word for word in a new attempt. The coach releases words one phrase at a time. A phrase that claims an application action (“I’ll end the call”, “we agreed on four” outside a role-play) is replaced by fixed words that name the control, and the reply ends. `guard.replaced` records the claim type.
+
+Stop, pause, repeat, pace, try again and keep run before the coach and are unchanged. A keep in the student’s own practice gives a fixed recap. It quotes only the last thing the student said to the role in the kept attempt. Diagnostics record token counts and estimated cost for each finished model reply, `model.cancelled` for one that ended unpriced, and no words or role names.
+
+`REHEARSE_TEST_ARM=student-led npm test` runs the signed suites against the preview. The greeting keeps its scripted wording, and coach turns are answered by a stand-in with the scripted help’s content. `test/golden.test.ts` checks that the baseline still reproduces wire frames and session events recorded on the baseline commit. `npm run eval:reh21` replays fixed student turns against both arms with the real model.

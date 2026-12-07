@@ -1,5 +1,6 @@
 import { WebSocket } from 'ws';
 import type { MorganResult, MorganTurn } from '../model/morgan.ts';
+import { coachStream, type CoachDriver, type CoachTag } from '../session/coach.ts';
 import type { EndReason, Recap, ReplyRef, SessionCommand, SessionEvent, TextChunk } from '../session/contract.ts';
 import { Rehearsal, Run, type Speech } from '../session/rehearsal.ts';
 
@@ -7,7 +8,14 @@ export { greeting } from '../session/script.ts';
 export type Respond = (turn: MorganTurn, signal: AbortSignal) => AsyncIterable<TextChunk, MorganResult | void>;
 type Diagnostic =
   | ({ type: 'reply.started' | 'speech.dropped' } & ReplyRef)
-  | ({ type: 'model.finished'; status: MorganResult['status']; model: string; estimatedCostUsd: number | null } & ReplyRef)
+  | ({ type: 'model.finished'; status: MorganResult['status']; model: string; estimatedCostUsd: number | null;
+      inputTokens: number | null; outputTokens: number | null } & ReplyRef)
+  // A model request that ended without reporting usage: cancelled, or stopped by the coach guard. It is unpriced.
+  | ({ type: 'model.cancelled' } & ReplyRef)
+  // The student-led coach guard replaced a phrase that claimed an application action, or (`role`) the whole reply,
+  // because it proposed to play Morgan or the supervisor, or to leave a role the student chose to keep.
+  | ({ type: 'guard.replaced'; claim: 'control' | 'agreement' | 'role' } & ReplyRef)
+  | { type: 'arm.assigned'; runId: string; arm: 'scripted' | 'student-led' }
   | { type: 'signature.checked'; route: 'voice' | 'end' | 'relay'; valid: boolean }
   | { type: 'relay.error'; runId: string; code?: number }
   | { type: 'call.duration'; runId: string; seconds: number };
@@ -16,7 +24,7 @@ export type Observe = (record: VoiceRecord) => void;
 
 export function redactedRecord(record: VoiceRecord) {
   if (record.type === 'reply.planned') {
-    const { text, accepts, ...safe } = record;
+    const { text, accepts, role, ...safe } = record;
     return { ...safe, textLength: text.length, ...(accepts && { proposalSeq: accepts.proposalSeq }) };
   }
   if (record.type === 'time.proposed' && record.by === 'morgan') {
@@ -34,9 +42,11 @@ export function redactedRecord(record: VoiceRecord) {
   return record;
 }
 
-export type SceneOptions = { recap?: Recap; queueCoach?: (ready: () => void) => void };
+/** `coach` selects the opt-in student-led preview. Leave it out for the baseline. */
+export type SceneOptions = { recap?: Recap; queueCoach?: (ready: () => void) => void; coach?: CoachDriver };
 type Outbound = { speech: Speech; sent: string; played: string; last: boolean };
-const voiceIds = { morgan: 'UgBBYS2sOqTuMpoF3BR0', coach: '21m00Tcm4TlvDq8ikWAM' };
+// A practice role in the student-led preview speaks with Morgan’s voice, so the set of voices stays fixed.
+const voiceIds: Record<Speech['speaker'], string> = { morgan: 'UgBBYS2sOqTuMpoF3BR0', coach: '21m00Tcm4TlvDq8ikWAM', role: 'UgBBYS2sOqTuMpoF3BR0' };
 
 export class RelaySession {
   readonly #run: Run;
@@ -66,13 +76,14 @@ export class RelaySession {
         reply.speech.ref.replyId !== exceptReplyId && reply.sent.includes(text)),
       queueCoach: options.queueCoach ?? setImmediate,
       startRecapDeadline: () => { this.#deadline = setTimeout(() => end({ reason: 'recap_timeout' }), 30_000).unref(); },
-    }, options.recap);
+    }, options.recap, options.coach);
   }
 
   get attemptId() { return this.#scene.attemptId; }
   start() { this.#scene.start(); }
 
   #start(speech: Speech) {
+    if (this.#closed) return;
     const reply = { speech, sent: '', played: '', last: false };
     const controller = new AbortController();
     this.#history.push(reply);
@@ -129,8 +140,19 @@ export class RelaySession {
   }
 
   async #answer(reply: Outbound, turn: MorganTurn, signal: AbortSignal) {
+    const coach = reply.speech.coach;
+    const hooks = coach && { ...coach, onGuard: (claim: 'control' | 'agreement') => {
+      this.#observe({ type: 'guard.replaced', ...turn.ref, claim });
+      return coach.onGuard(claim);
+    }, onTag: (tag: CoachTag) => {
+      const lead = coach.onTag(tag);
+      if (typeof lead === 'object') this.#observe({ type: 'guard.replaced', ...turn.ref, claim: 'role' });
+      return lead;
+    } };
+    let finished = false;
     try {
-      const iterator = this.#respond(turn, signal)[Symbol.asyncIterator]();
+      const stream = hooks ? coachStream(this.#respond(turn, signal), hooks) : this.#respond(turn, signal);
+      const iterator = stream[Symbol.asyncIterator]();
       try {
         let step = await iterator.next();
         while (!step.done) {
@@ -140,8 +162,10 @@ export class RelaySession {
         }
         if (step.done && step.value) {
           const result = step.value;
+          finished = true;
           this.#observe({ type: 'model.finished', ...turn.ref, status: result.status,
-            model: result.returnedModel ?? result.requestedModel, estimatedCostUsd: result.estimatedCostUsd });
+            model: result.returnedModel ?? result.requestedModel, estimatedCostUsd: result.estimatedCostUsd,
+            inputTokens: result.usage?.input_tokens ?? null, outputTokens: result.usage?.output_tokens ?? null });
         }
       } finally {
         await iterator.return?.();
@@ -152,6 +176,7 @@ export class RelaySession {
         this.#socket.terminate();
       }
     }
+    if (!finished && (signal.aborted || hooks)) this.#observe({ type: 'model.cancelled', ...turn.ref });
   }
 
   #playback(words: string, interrupted: boolean, durationMs?: number) {
@@ -160,7 +185,19 @@ export class RelaySession {
       interrupted ? reply.sent.startsWith(words) : reply.sent.includes(words)) : [];
     let reply = matches.length === 1 ? matches[0] : undefined;
     let prefix = words;
-    if (reply && !interrupted) {
+    // Student-led preview only: a reply that is still playing may claim words it shares with earlier replies when
+    // they continue its own playback exactly. The baseline never sets preferActive, so its attribution is unchanged.
+    const playing = this.#active?.reply;
+    let claimed = false;
+    if (!reply && matches.length > 1 && playing?.speech.preferActive && matches.includes(playing)) {
+      const start = interrupted ? 0 : playing.sent.indexOf(words, playing.played.length);
+      if (start >= 0 && !playing.sent.slice(playing.played.length, start).trim()) {
+        reply = playing;
+        claimed = true;
+        if (!interrupted) prefix = playing.sent.slice(0, start + words.length);
+      }
+    }
+    if (reply && !interrupted && !claimed) {
       const start = reply.sent.indexOf(words);
       const gap = reply.sent.slice(reply.played.length, start);
       if (start !== reply.sent.lastIndexOf(words) || gap.trim()) reply = undefined;

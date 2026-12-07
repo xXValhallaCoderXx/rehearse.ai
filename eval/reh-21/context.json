@@ -1,0 +1,25 @@
+{
+  "id": "reh-21-context-v1",
+  "fictional": true,
+  "practiceGoal": {
+    "preparedBy": "The student and their teacher chose this goal together before the call.",
+    "title": "Calling in sick",
+    "summary": "Phone Morgan, your shift supervisor at a part-time job, to say you are sick and can't come in today. Then settle what happens about tomorrow's shift: agree to a check-in time, suggest a different time, or leave tomorrow open.",
+    "character": "Morgan, the student's fictional shift supervisor",
+    "success": "The student says in their own words that they can't come in, and chooses an ending they are happy to keep."
+  },
+  "student": {
+    "description": "A fictional secondary-school student in a supported-learning programme who is practising everyday spoken requests on the phone.",
+    "communication": [
+      "Often answers with one word or a short phrase.",
+      "Sometimes pauses in the middle of a sentence or starts again.",
+      "Sometimes needs help finding a phrase. Prefers to hear one example rather than a list.",
+      "Sometimes wants to practise a different everyday situation, at school or in the community, instead of the prepared goal."
+    ],
+    "preferences": { "pace": "normal", "wait": "normal" }
+  },
+  "boundaries": [
+    "Everything is fictional. No real names, places, health details or personal information.",
+    "The student can stop at any time."
+  ]
+}

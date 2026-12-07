@@ -8,7 +8,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import twilio from 'twilio';
 import { WebSocket } from 'ws';
 import { createApp } from '../../src/app.ts';
+import { createCoachDriver } from '../../src/session/coach.ts';
 import { fakeResponder } from '../../src/session/fake-responder.ts';
+import { greeting } from '../../src/session/script.ts';
+import type { Arm } from '../../src/voice/calls.ts';
 import type { Respond, VoiceRecord, SceneOptions } from '../../src/voice/relay.ts';
 
 export const origin = 'https://rehearsal.example.test';
@@ -21,6 +24,20 @@ export const form = () => new URLSearchParams({ CallSid: callSid, From: '+120255
 export const fake: Respond = ({ ref }, signal) => fakeResponder({ ...ref, speaker: 'morgan', pace: 'normal',
   text: 'Tomorrow stays open.' }, signal);
 
+/**
+ * REHEARSE_TEST_ARM=student-led re-runs the signed suites against the opt-in coach. Two texts are held by arm so the
+ * same tests can drive both: the greeting keeps the scripted wording, and the model’s coach turns are answered by
+ * a stand-in that carries the scripted help’s content. Every control, record and playback path is the candidate’s.
+ */
+export const testArm = process.env.REHEARSE_TEST_ARM === 'student-led';
+const coachStandIn = '[coach] For example, you could say “I can check in at five.” You can ask for another example, try again, or stop.';
+function withArm(respond: Respond, options: SceneOptions): [Respond, SceneOptions] {
+  if (!testArm || 'coach' in options) return [respond, options];
+  const answer: Respond = (turn, signal) => turn.instructions
+    ? fakeResponder({ ...turn.ref, speaker: 'coach', pace: 'normal', text: coachStandIn }, signal) : respond(turn, signal);
+  return [answer, { coach: { ...createCoachDriver(), greeting }, ...options }];
+}
+
 export async function until(predicate: () => boolean) {
   const deadline = performance.now() + 3000;
   while (!predicate()) {
@@ -29,7 +46,8 @@ export async function until(predicate: () => boolean) {
   }
 }
 
-export async function harness(t: TestContext, respond = fake, grace = 1000, options: SceneOptions = {}) {
+export async function harness(t: TestContext, scripted = fake, grace = 1000, scene: SceneOptions & { assignArm?: () => Arm } = {}) {
+  const [respond, options] = withArm(scripted, scene);
   const events: VoiceRecord[] = [];
   const observedAt = new Map<VoiceRecord, number>();
   const clients = new Set<WebSocket>();
